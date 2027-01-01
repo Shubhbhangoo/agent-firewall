@@ -7722,6 +7722,10 @@ class FirewallSDK:
                 AnchorKind.LINEAGE_HEAD,
                 lineage.lineage_id,
             )
+            if decision is None and (
+                AnchorKind.LINEAGE_HEAD.value, lineage.lineage_id
+            ) in self.quorum.poisoned():
+                return "anchor_quorum_unverifiable"
             checkpoint = self.anchors.last_confirmed(
                 AnchorKind.LINEAGE_HEAD,
                 lineage.lineage_id,

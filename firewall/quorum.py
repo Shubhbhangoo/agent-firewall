@@ -136,6 +136,12 @@ class QuorumDuplicateWitnessError(QuorumError):
     reason = "anchor_witness_duplicate"
 
 
+class QuorumKeyConflictError(QuorumError):
+    """A witness key or identity already belongs to a different registration."""
+
+    reason = "anchor_witness_key_conflict"
+
+
 class QuorumStaleReceiptError(QuorumError):
     """A receipt described a position this anchor has already moved past."""
 
@@ -825,6 +831,17 @@ class CheckpointPolicyBinding:
     def rederives(self) -> bool:
         return self.binding_id == self.rederived_id()
 
+    def matches(self, record: QuorumReceipt | QuorumDecision) -> bool:
+        """Check every field shared by a round and its signed statements."""
+        return (
+            self.anchor_kind == record.anchor_kind
+            and self.anchor_id == record.anchor_id
+            and self.sequence == record.sequence
+            and self.digest == record.digest
+            and self.checkpoint_id == record.checkpoint_id
+            and self.policy_id == record.policy_id
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "binding_id": self.binding_id,
@@ -1267,7 +1284,9 @@ class WitnessQuorumJournal:
         self._clock = clock if clock is not None else time.time
         self._backend = backend
 
+        self._lock = RLock()
         self._witness_keys: dict[str, Ed25519PublicKey] = {}
+        self._key_owners: dict[bytes, str] = {}
 
         if witness_keys:
             for witness_id, public_key in witness_keys.items():
@@ -1291,13 +1310,14 @@ class WitnessQuorumJournal:
         self._evidence: list[EquivocationEvidence] = []
         self._findings: list[QuorumFinding] = []
         self._poisoned: set[tuple[str, str]] = set()
-        self._lock = RLock()
-
-        if policy is not None:
-            self.register_policy(policy, activate=True)
 
         if self._backend is not None:
             self._load()
+
+        # Recover used policy bindings before considering a configuration
+        # change. Opening an existing journal must never overwrite them.
+        if policy is not None:
+            self.register_policy(policy, activate=True)
 
     # ------------------------------------------------------------------
     # Clock and configuration
@@ -1316,12 +1336,9 @@ class WitnessQuorumJournal:
     ) -> None:
         """Register the public half of one witness's key.
 
-        Registration is the whole of this firewall's authority over a
-        witness: it cannot tell whether the key really belongs to the
-        system the id names, and it does not pretend to. What it can do is
-        refuse anything signed by a key nobody registered -- and, more
-        importantly, refuse a signature from a key that *is* registered but
-        whose identity the active policy does not name.
+        Registrations are one-to-one for the lifetime of this journal.
+        Repeating the same pair is safe. Rotation requires a new journal
+        because existing votes were authenticated under the original key.
         """
 
         if not isinstance(witness_id, str) or not witness_id.strip():
@@ -1334,10 +1351,33 @@ class WitnessQuorumJournal:
                 "public_key must be an Ed25519PublicKey"
             )
 
-        self._witness_keys[witness_id] = public_key
+        raw = public_key.public_bytes_raw()
+        with self._lock:
+            owner = self._key_owners.get(raw)
+            if owner == witness_id:
+                return
+            if owner is not None:
+                raise QuorumKeyConflictError(
+                    f"witness {witness_id!r} shares a signing key with {owner!r}"
+                )
+            if witness_id in self._witness_keys:
+                raise QuorumKeyConflictError(
+                    f"witness {witness_id!r} already has a different signing key"
+                )
+            self._witness_keys[witness_id] = public_key
+            self._key_owners[raw] = witness_id
 
     def witness_keys(self) -> tuple[str, ...]:
-        return tuple(sorted(self._witness_keys))
+        with self._lock:
+            return tuple(sorted(self._witness_keys))
+
+    def witness_key_fingerprints(self) -> dict[str, str]:
+        """Return a snapshot of SHA-256 fingerprints by witness for auditing."""
+        with self._lock:
+            return {
+                name: hashlib.sha256(key.public_bytes_raw()).hexdigest()
+                for name, key in self._witness_keys.items()
+            }
 
     def register_policy(
         self,
@@ -1665,6 +1705,7 @@ class WitnessQuorumJournal:
                 return existing
 
             key = (checkpoint.kind.value, checkpoint.anchor_id)
+            target = self._targets.get(key)
             last = self._confirmed.get(key)
 
             if last is not None and int(checkpoint.sequence) <= int(
@@ -1684,6 +1725,13 @@ class WitnessQuorumJournal:
                 raise QuorumStaleReceiptError(
                     f"quorum is already confirmed at sequence "
                     f"{last.sequence} for this anchor"
+                )
+
+            if target is not None and checkpoint.sequence < target.sequence:
+                raise QuorumStaleReceiptError("a newer checkpoint is already bound")
+            if target is not None and checkpoint.sequence == target.sequence:
+                raise QuorumCheckpointMismatchError(
+                    "another checkpoint is already bound at this position"
                 )
 
             if self._backend is not None:
@@ -2113,9 +2161,19 @@ class WitnessQuorumJournal:
         agreeing witnesses can confirm over it.
         """
 
-        self._dissent.setdefault(receipt.position, {})[
-            receipt.witness_id
-        ] = receipt
+        self._dissent.setdefault(receipt.position, {}).setdefault(
+            receipt.witness_id, receipt
+        )
+        self._check_contested_confirmation(receipt)
+        if self._backend is not None:
+            try:
+                self._backend.insert_dissent(receipt)
+            except Exception as exc:
+                self._poison(
+                    target.anchor_kind, target.anchor_id,
+                    "the signed dissent could not be persisted",
+                )
+                raise QuorumStoreError("cannot record signed dissent") from exc
 
     def _record_equivocation(
         self,
@@ -2134,7 +2192,7 @@ class WitnessQuorumJournal:
         # statements are retained, so nothing is destroyed and nothing is
         # chosen; only the *vote* is withdrawn.
         self._votes.get(second.position, {}).pop(second.witness_id, None)
-        self._dissent.get(second.position, {}).pop(second.witness_id, None)
+        self._check_contested_confirmation(second)
 
         self._record(
             "witness_equivocation",
@@ -2159,6 +2217,16 @@ class WitnessQuorumJournal:
                 ) from exc
 
         return evidence
+
+    def _check_contested_confirmation(self, receipt: QuorumReceipt) -> None:
+        """Keep a historical decision for audit but stop relying on it."""
+        decision = self._decisions.get(receipt.position)
+        if decision and decision.satisfied and not self._has_verified_quorum(decision):
+            self._poison(
+                receipt.anchor_kind, receipt.anchor_id,
+                f"witness {receipt.witness_id!r} contradicted the confirmation "
+                f"at sequence {receipt.sequence}",
+            )
 
     def receipts(self) -> tuple[QuorumReceipt, ...]:
         with self._lock:
@@ -2264,10 +2332,8 @@ class WitnessQuorumJournal:
         * **insufficient** -- fewer distinct trusted witnesses voted than
           the policy requires.
 
-        Confirmation is monotone: a position that has been confirmed stays
-        confirmed, and a later call cannot un-confirm it. The ratchet is
-        the point -- an attacker who loses a witness must not be able to
-        take back a confirmation the deployment already relied on.
+        A confirmed decision stays on the record. If the evidence later
+        contradicts it, progression stops without rewriting that history.
         """
 
         resolved = anchor_kind_of(kind)
@@ -2284,53 +2350,34 @@ class WitnessQuorumJournal:
             key = (resolved.value, anchor_id)
             target = self._targets.get(key)
 
-            if target is None:
+            if key in self._poisoned or target is None:
+                poisoned = key in self._poisoned
+                sequence = target.sequence if target else 0
+                policy_id = target.policy_id if target else ""
                 self._record(
-                    "quorum_insufficient",
+                    "unverifiable" if poisoned else "quorum_insufficient",
                     resolved,
                     anchor_id,
-                    0,
+                    sequence,
                     "",
-                    "",
-                    "no checkpoint is bound for this anchor, so there is no "
-                    "round to confirm",
+                    policy_id,
+                    "the stored evidence for this anchor could not be verified"
+                    if poisoned else "no checkpoint is bound for this anchor",
                 )
                 return QuorumDecision.derive(
                     anchor_kind=resolved.value,
                     anchor_id=anchor_id,
-                    sequence=0,
-                    digest="",
-                    checkpoint_id="",
-                    policy_id="",
-                    threshold=0,
+                    sequence=sequence,
+                    digest=target.digest if target else "",
+                    checkpoint_id=target.checkpoint_id if target else "",
+                    policy_id=policy_id,
+                    threshold=self._threshold_locked(target) if target else 0,
                     witness_ids=(),
                     satisfied=False,
-                    reason="anchor_quorum_unconfirmed",
-                    at=self._now(),
-                )
-
-            if key in self._poisoned:
-                self._record(
-                    "unverifiable",
-                    resolved,
-                    anchor_id,
-                    target.sequence,
-                    "",
-                    target.policy_id,
-                    "the persisted quorum state for this anchor does not "
-                    "re-derive, so it cannot be confirmed",
-                )
-                return QuorumDecision.derive(
-                    anchor_kind=resolved.value,
-                    anchor_id=anchor_id,
-                    sequence=target.sequence,
-                    digest=target.digest,
-                    checkpoint_id=target.checkpoint_id,
-                    policy_id=target.policy_id,
-                    threshold=self._threshold_locked(target),
-                    witness_ids=(),
-                    satisfied=False,
-                    reason="anchor_quorum_unverifiable",
+                    reason=(
+                        "anchor_quorum_unverifiable" if poisoned
+                        else "anchor_quorum_unconfirmed"
+                    ),
                     at=self._now(),
                 )
 
@@ -2341,6 +2388,13 @@ class WitnessQuorumJournal:
             # the counting and a deployment that lost a witness would watch
             # its own confirmation disappear.
             if existing is not None and existing.satisfied:
+                return existing
+
+            if (
+                existing and existing.reason == "anchor_quorum_split"
+                and not self._dissent.get(round_key)
+            ):
+                # Older journals saved the split without the signed dissent.
                 return existing
 
             policy = self._policies.get(target.policy_id)
@@ -2529,7 +2583,10 @@ class WitnessQuorumJournal:
                     votes=0,
                     satisfied=False,
                     confirmed=False,
-                    reason="anchor_quorum_unconfirmed",
+                    reason=(
+                        "anchor_quorum_unverifiable" if key in self._poisoned
+                        else "anchor_quorum_unconfirmed"
+                    ),
                     at=self._now(),
                 )
 
@@ -2543,11 +2600,15 @@ class WitnessQuorumJournal:
             decision = self._decisions.get(round_key)
             confirmed = self._confirmed.get(key)
 
-            satisfied = bool(decision is not None and decision.satisfied)
+            satisfied = bool(
+                key not in self._poisoned
+                and decision is not None
+                and decision.satisfied
+            )
 
             if key in self._poisoned:
                 reason: Optional[str] = "anchor_quorum_unverifiable"
-            elif dissent:
+            elif dissent or (decision and decision.reason == "anchor_quorum_split"):
                 reason = "anchor_quorum_split"
             elif policy is None:
                 reason = "anchor_policy_mismatch"
@@ -2568,7 +2629,7 @@ class WitnessQuorumJournal:
                 votes=len(counted),
                 satisfied=satisfied,
                 confirmed=bool(
-                    confirmed is not None
+                    satisfied and confirmed is not None
                     and int(confirmed.sequence) == int(target.sequence)
                 ),
                 reason=reason,
@@ -2588,7 +2649,8 @@ class WitnessQuorumJournal:
             return None
 
         with self._lock:
-            return self._confirmed.get((resolved.value, anchor_id))
+            key = (resolved.value, anchor_id)
+            return None if key in self._poisoned else self._confirmed.get(key)
 
     def decisions(self) -> tuple[QuorumDecision, ...]:
         with self._lock:
@@ -2597,7 +2659,7 @@ class WitnessQuorumJournal:
             )
 
     def poisoned(self) -> tuple[tuple[str, str], ...]:
-        """Anchors whose persisted state no longer re-derives."""
+        """Anchors whose evidence can no longer support progression."""
 
         with self._lock:
             return tuple(sorted(self._poisoned))
@@ -2622,17 +2684,59 @@ class WitnessQuorumJournal:
                 0,
                 "",
                 "",
-                "the persisted quorum state for this anchor does not "
-                "re-derive, so it is refused",
+                "the quorum evidence for this anchor cannot be verified",
             )
             raise QuorumStoreError(
-                "the persisted quorum state for this anchor does not "
-                "re-derive, so the operation is refused"
+                "the quorum evidence for this anchor cannot be verified"
             )
 
     # ------------------------------------------------------------------
     # Durability
     # ------------------------------------------------------------------
+
+    def _has_verified_quorum(self, decision: QuorumDecision) -> bool:
+        """Require authenticated votes and no dissent for this exact round."""
+        binding = self._bindings.get(decision.checkpoint_id)
+        policy = self._policies.get(decision.policy_id)
+        if (
+            binding is None
+            or not binding.matches(decision)
+            or policy is None
+            or decision.threshold != policy.threshold
+            or decision.reason is not None
+        ):
+            return False
+
+        position = (decision.anchor_kind, decision.anchor_id, decision.sequence)
+        votes = self._votes.get(position, {})
+        voters = set(decision.witness_ids)
+        return (
+            not self._dissent.get(position)
+            and len(voters) == len(decision.witness_ids)
+            and len(voters) >= policy.threshold
+            and all(name in votes and binding.matches(votes[name]) for name in voters)
+        )
+
+    def _restore_equivocation(self, item: EquivocationEvidence) -> None:
+        """Keep the evidence for audit and withdraw the disputed vote."""
+        self._evidence.append(item)
+        position = (item.anchor_kind, item.anchor_id, item.sequence)
+        expected = EquivocationEvidence.derive(
+            first=item.first, second=item.second, detected_at=item.detected_at
+        )
+        if (
+            item != expected
+            or item.second.position != position
+            or item.second.witness_id != item.witness_id
+            or item.first.statement == item.second.statement
+            or not self.verify_receipt(item.first)
+            or not self.verify_receipt(item.second)
+        ):
+            self._poison(
+                item.anchor_kind, item.anchor_id,
+                "cannot verify the stored equivocation evidence",
+            )
+        self._votes.get(position, {}).pop(item.witness_id, None)
 
     def _load(self) -> None:
         """Rehydrate from the backend, poisoning anything that fails.
@@ -2654,6 +2758,7 @@ class WitnessQuorumJournal:
             policies = tuple(self._backend.load_policies())
             bindings = tuple(self._backend.load_bindings())
             receipts = tuple(self._backend.load_receipts())
+            dissent = tuple(self._backend.load_dissent())
             decisions = tuple(self._backend.load_decisions())
             participation = tuple(self._backend.load_participation())
             evidence = tuple(self._backend.load_equivocation())
@@ -2719,26 +2824,46 @@ class WitnessQuorumJournal:
             if active:
                 self._active = self._policies.get(active)
 
+            positions: dict[tuple[str, str, int], CheckpointPolicyBinding] = {}
             for binding in bindings:
                 if not isinstance(binding, CheckpointPolicyBinding):
                     continue
 
-                if not binding.rederives():
+                key = (binding.anchor_kind, binding.anchor_id)
+                position = (*key, binding.sequence)
+                if (
+                    not binding.rederives()
+                    or binding.policy_id not in self._policies
+                    or position in positions
+                ):
                     self._poison(binding.anchor_kind, binding.anchor_id)
                     continue
 
+                positions[position] = binding
                 self._bindings[binding.checkpoint_id] = binding
-                self._targets[
-                    (binding.anchor_kind, binding.anchor_id)
-                ] = binding
+                current_target = self._targets.get(key)
+                if current_target is None or binding.sequence > current_target.sequence:
+                    self._targets[key] = binding
                 self._used_policies.add(binding.policy_id)
 
             for receipt in receipts:
                 if not isinstance(receipt, QuorumReceipt):
                     continue
 
-                if not receipt.rederives():
-                    self._poison(receipt.anchor_kind, receipt.anchor_id)
+                binding = self._bindings.get(receipt.checkpoint_id)
+                policy = self._policies.get(receipt.policy_id)
+                if (
+                    binding is None
+                    or not binding.matches(receipt)
+                    or policy is None
+                    or not policy.trusts(receipt.witness_id)
+                    or not self.verify_receipt(receipt)
+                ):
+                    self._poison(
+                        receipt.anchor_kind, receipt.anchor_id,
+                        f"cannot verify the stored vote from {receipt.witness_id!r} "
+                        "against its binding, policy and configured public key",
+                    )
                     continue
 
                 self._receipts.append(receipt)
@@ -2750,11 +2875,35 @@ class WitnessQuorumJournal:
                     receipt,
                 )
 
+            for receipt in dissent:
+                binding = positions.get(receipt.position)
+                policy = self._policies.get(binding.policy_id) if binding else None
+                if (
+                    binding is None
+                    or binding.matches(receipt)
+                    or policy is None
+                    or not policy.trusts(receipt.witness_id)
+                    or not self.verify_receipt(receipt)
+                ):
+                    self._poison(
+                        receipt.anchor_kind, receipt.anchor_id,
+                        "cannot verify the stored dissent against the bound round",
+                    )
+                    continue
+                self._dissent.setdefault(receipt.position, {})[
+                    receipt.witness_id
+                ] = receipt
+
             for row in participation:
                 if not isinstance(row, QuorumParticipation):
                     continue
 
                 self._participation.append(row)
+
+            # Withdraw votes before testing the evidence for each confirmation.
+            for item in evidence:
+                if isinstance(item, EquivocationEvidence):
+                    self._restore_equivocation(item)
 
             for decision in decisions:
                 if not isinstance(decision, QuorumDecision):
@@ -2770,6 +2919,13 @@ class WitnessQuorumJournal:
                     self._poison(decision.anchor_kind, decision.anchor_id)
                     continue
 
+                if decision.satisfied and not self._has_verified_quorum(decision):
+                    self._poison(
+                        decision.anchor_kind, decision.anchor_id,
+                        "stored confirmation lacks a verified quorum for its binding",
+                    )
+                    continue
+
                 self._decisions[round_key] = decision
 
                 if decision.satisfied:
@@ -2781,37 +2937,23 @@ class WitnessQuorumJournal:
                     ):
                         self._confirmed[anchor_key] = decision
 
-            for item in evidence:
-                if not isinstance(item, EquivocationEvidence):
-                    continue
-
-                self._evidence.append(item)
-
-                # An equivocating witness stops counting at that position,
-                # and that has to survive a restart: the store keeps the
-                # first statement because it was genuinely signed and the
-                # count was only withdrawn afterwards, so rehydrating
-                # naively would hand the witness its vote back.
-                self._votes.get(
-                    (item.anchor_kind, item.anchor_id, int(item.sequence)),
-                    {},
-                ).pop(item.witness_id, None)
-
             for finding in findings:
                 if isinstance(finding, QuorumFinding):
                     self._findings.append(finding)
 
-    def _poison(self, anchor_kind: str, anchor_id: str) -> None:
+    def _poison(
+        self, anchor_kind: str, anchor_id: str, detail: str = ""
+    ) -> None:
         self._poisoned.add((anchor_kind, anchor_id))
         self._findings.append(
             QuorumFinding(
-                kind="tampered",
+                kind="unverifiable" if detail else "tampered",
                 anchor_kind=anchor_kind,
                 anchor_id=anchor_id,
                 sequence=0,
                 witness_id="",
                 policy_id="",
-                detail=(
+                detail=detail or (
                     "persisted quorum state for this anchor does not "
                     "re-derive to its stored id"
                 ),
@@ -2846,6 +2988,7 @@ __all__ = [
     "QuorumError",
     "QuorumFinding",
     "QuorumInsufficientError",
+    "QuorumKeyConflictError",
     "QuorumParticipation",
     "QuorumPolicyError",
     "QuorumReceipt",

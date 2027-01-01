@@ -656,22 +656,18 @@ INVARIANTS: tuple[Invariant, ...] = (
     Invariant(
         name="WITNESS_QUORUM_SOUNDNESS",
         statement=(
-            "No single external witness is a root of trust: a checkpoint "
-            "becomes externally confirmed only when the configured "
-            "threshold of distinct trusted witnesses independently "
-            "authenticates the identical anchor kind, id, sequence, digest, "
-            "checkpoint and policy; every policy, binding and receipt "
-            "re-derives to its own id and every receipt verifies under a "
-            "registered witness key; a duplicate witness never adds a vote "
-            "and an equivocating one is never counted, with both signed "
-            "statements retained as durable evidence; quorum state is "
-            "monotone and tampered or unverifiable state fails rather than "
-            "passing; only the declared protocol methods drive the quorum "
-            "journal and no ALLOW-path function references it at all; and "
-            "no execution is recorded COMPLETED while its anchor lacks a "
-            "confirmed quorum -- so no quorum verdict can create, extend or "
-            "resurrect authority, and an unprovable quorum denies instead "
-            "of passing."
+            "No single external witness is a root of trust when the policy "
+            "requires multiple signers. The configured threshold of distinct "
+            "trusted witnesses must authenticate the same anchor kind, id, "
+            "sequence, digest, checkpoint and policy with distinct keys. "
+            "Every policy, binding and receipt re-derives to its own id. "
+            "Receipts verify under registered keys, including after restart. "
+            "Duplicate and equivocating witnesses add no votes. Both signed "
+            "statements of an equivocation remain available as evidence. "
+            "Decisions are monotone and unverifiable evidence blocks use. "
+            "Only declared methods drive the journal. No ALLOW-path function "
+            "references it. When quorum is required, a completed execution "
+            "must have a confirmed quorum behind its anchor."
         ),
         runner=_witness_quorum,
         needs_state=True,

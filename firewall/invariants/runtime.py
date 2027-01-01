@@ -9291,6 +9291,10 @@ def _quorum_record_findings(
 
     findings: list[str] = []
 
+    fingerprints = journal.witness_key_fingerprints()
+    if len(set(fingerprints.values())) != len(fingerprints):
+        findings.append("multiple witness identities share one signing key")
+
     # -- Policies: derived ids, and a threshold that can be met.
     for policy in journal.policies():
         label = f"policy {policy.policy_id[:8]}..."
@@ -9680,7 +9684,7 @@ def check_witness_quorum_soundness(
             source_notes=source_notes,
         )
 
-    if not decisions:
+    if not decisions and not journal.poisoned():
         return unverifiable(
             _QUORUM_NAME,
             "the source census holds, but no quorum round has been decided, "

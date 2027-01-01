@@ -6,6 +6,7 @@ Security fixes are maintained on the current release branch. The active release 
 
 | Version | Supported |
 | --- | --- |
+| 3.6.x | In development |
 | 3.5.x | Yes |
 | 3.4.x | Yes |
 | 3.3.x | Yes |
@@ -33,6 +34,21 @@ Please do not open a public GitHub issue for an undisclosed security vulnerabili
 Report security issues through the repository's private security reporting mechanism on GitHub. Include a clear description of the affected component, the security impact, reproduction steps or a minimal proof of concept, and the version or commit where the issue was observed.
 
 Please avoid including real credentials, production API keys, personal data, or other secrets in the report.
+
+## v3.6 Security Boundary
+
+The quorum journal requires a one-to-one mapping between witness identities
+and Ed25519 public keys. A single key registered twice cannot satisfy a
+two-witness threshold. Configure the public keys of historical signers
+when reopening a journal. The journal checks each signed vote and each
+stored confirmation before the SDK can rely on it for progression.
+These checks leave the authorization path unchanged.
+
+Different keys can still share an operator, host or key store. Deployments
+must choose independent witnesses, protect the policy and key configuration,
+and preserve the journal. A complete rollback or deletion of local evidence
+can conceal events. A quorum threshold of one still requires only one signer.
+See the [upgrade and recovery guide](docs/v3.6-witness-keys.md).
 
 ## v3.5 Security Boundary
 

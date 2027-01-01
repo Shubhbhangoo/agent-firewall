@@ -4,9 +4,8 @@ A quorum the process forgets on restart is a quorum the process has to
 re-take, and re-taking it means asking the witnesses again -- which is fine
 until the witnesses are unreachable and the deployment discovers that its
 confirmed position died with the process that confirmed it. This module
-stores the five things a quorum is made of so the confirmed set survives a
-restart: policies, checkpoint-policy bindings, receipts, decisions, and
-equivocation evidence.
+stores policies, checkpoint-policy bindings, receipts, decisions, signed
+dissent and equivocation evidence across restarts.
 
 **The primary keys are structural, and that is the security decision.**
 ``(anchor_kind, anchor_id, sequence, witness_id)`` -- not the receipt's
@@ -161,6 +160,19 @@ class SQLiteQuorumStore:
                 )
                 self._connection.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS quorum_dissent (
+                        anchor_kind TEXT NOT NULL,
+                        anchor_id TEXT NOT NULL,
+                        sequence INTEGER NOT NULL,
+                        witness_id TEXT NOT NULL,
+                        receipt_id TEXT NOT NULL,
+                        payload TEXT NOT NULL,
+                        PRIMARY KEY (anchor_kind, anchor_id, sequence, witness_id)
+                    )
+                    """
+                )
+                self._connection.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS quorum_decisions (
                         anchor_kind TEXT NOT NULL,
                         anchor_id TEXT NOT NULL,
@@ -299,6 +311,14 @@ class SQLiteQuorumStore:
             QuorumReceipt.from_dict,
             ("anchor_kind", "anchor_id", "sequence", "witness_id",
              "receipt_id", "digest", "checkpoint_id", "policy_id"),
+        )
+
+    def load_dissent(self) -> tuple[QuorumReceipt, ...]:
+        return self._load_rows(
+            "quorum_dissent",
+            "anchor_kind, anchor_id, sequence, witness_id, receipt_id, payload",
+            QuorumReceipt.from_dict,
+            ("anchor_kind", "anchor_id", "sequence", "witness_id", "receipt_id"),
         )
 
     def load_decisions(self) -> tuple[QuorumDecision, ...]:
@@ -756,6 +776,29 @@ class SQLiteQuorumStore:
             f"witness {receipt.witness_id!r} has already voted at this "
             "position; one witness casts one vote"
         )
+
+    def insert_dissent(self, receipt: QuorumReceipt) -> None:
+        """Preserve the first signed disagreement per witness and position."""
+        if not receipt.rederives():
+            raise QuorumStoreError("cannot persist an invalid dissent receipt")
+        connection = self._require_connection()
+        with self._lock:
+            try:
+                with connection:
+                    connection.execute(
+                        """
+                        INSERT INTO quorum_dissent (
+                            anchor_kind, anchor_id, sequence, witness_id,
+                            receipt_id, payload
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        ON CONFLICT (anchor_kind, anchor_id, sequence, witness_id)
+                        DO NOTHING
+                        """,
+                        (*receipt.position, receipt.witness_id, receipt.receipt_id,
+                         json.dumps(receipt.to_dict(), sort_keys=True)),
+                    )
+            except sqlite3.DatabaseError as exc:
+                raise QuorumStoreError("failed to persist witness dissent") from exc
 
     def insert_participation(
         self,

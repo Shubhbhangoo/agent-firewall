@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.6.0] — Unreleased
+
+- Each quorum witness must use a distinct Ed25519 public key. Repeating
+  the same registration is safe. Aliases and in-place key changes raise
+  `QuorumKeyConflictError` with reason `anchor_witness_key_conflict`.
+- Restoring a journal now verifies signed votes against the configured
+  keys, checkpoint bindings and policies. A stored confirmation requires
+  evidence for every voter it names. Missing or invalid evidence blocks
+  the affected anchor with `anchor_quorum_unverifiable`.
+- SQLite retains signed dissent, including disagreements received before
+  the first decision. Existing split decisions remain split after restart.
+  A late contradiction blocks further use of a disputed confirmation
+  while retaining its historical record.
+- `WITNESS_QUORUM_SOUNDNESS` checks key uniqueness. Operators can inspect
+  `sdk.quorum_journal.witness_key_fingerprints()` without exporting keys.
+
+See the [v3.6 upgrade guide](docs/v3.6-witness-keys.md) for configuration,
+compatibility and recovery.
+
 ## [3.5.0]
 
 A witness-quorum release. v3.4 moved the trust root out of the firewall's own

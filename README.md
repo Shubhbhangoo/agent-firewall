@@ -5,12 +5,19 @@
 Agent Firewall is built around one security boundary: **authorization remains deterministic, explicit, and fail-closed**. Identity, provenance, monitoring, behavioral analysis, simulation, evidence, and response provide security context around that boundary, but they do not become an alternative path to authorization.
 
 ```bash
-pip install agent-firewall-security==3.5.0
+python -m pip install .  # from the v3.6 checkout
 ```
 
 Python 3.10, 3.11, 3.12 and 3.13. See [Installation](#installation) for upgrades and a development checkout.
 
 
+
+> **v3.6** requires each quorum witness to have its own Ed25519 signing key.
+> On restart, the journal verifies the signatures behind every confirmation
+> and restores signed disagreements. A missing key or an unsupported
+> confirmation blocks progression for the affected anchor.
+> [Read the v3.6 upgrade guide](docs/v3.6-witness-keys.md) before reopening
+> a v3.5 journal.
 
 > **v3.5** is a witness-quorum release, and it closes the assumption v3.4 left
 > in its own honest-non-guarantees list. v3.4 moved the trust root out of the
@@ -1199,16 +1206,17 @@ Verification distinguishes states including `verified`, `failed`, `unverifiable`
 Python 3.10, 3.11, 3.12 and 3.13 are supported.
 
 ```bash
-pip install agent-firewall-security==3.5.0
+python -m pip install .  # from the v3.6 checkout
 ```
 
-Upgrading from any 2.x release:
+To upgrade from a previous version using this checkout, first review the
+[witness key requirements](docs/v3.6-witness-keys.md).
 
 ```bash
-pip install --upgrade agent-firewall-security==3.5.0
+python -m pip install --upgrade .
 ```
 
-The pin is deliberate. v2.6 denies a request whose authorization window
+For deployments upgrading from 2.x, v2.6 denies a request whose authorization window
 overlapped a write that widened authority, so a deployment that resets a
 context or lifts a restriction concurrently with live traffic will see new
 `widened_during_authorization` and `widening_in_flight_*` denials where it
@@ -1567,6 +1575,7 @@ See [`SECURITY.md`](SECURITY.md) for the project's security reporting policy.
 
 Detailed specifications are maintained in the repository:
 
+- [v3.6 witness keys and restart verification](docs/v3.6-witness-keys.md)
 - `docs/v3.5-witness-quorum.md`
 - `docs/v3.5-performance.md`
 - `docs/v3.4-external-anchoring.md`
