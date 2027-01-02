@@ -129,6 +129,14 @@ def gateway_health(gateway: EnforcementGateway) -> DoctorReport:
                     )
                 )
 
+    audit = gateway.events.audit
+    if audit:
+        ready = audit.ready()
+        checks.append(HealthCheckItem(
+            "audit_storage", "ok" if ready else "fail",
+            "available" if ready else "unavailable, reconcile and restart",
+            {"backend": audit.backend},
+        ))
     audit_errors = gateway.events.audit_errors
     checks.append(
         HealthCheckItem(

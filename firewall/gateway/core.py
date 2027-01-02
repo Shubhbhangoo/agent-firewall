@@ -24,6 +24,8 @@ from firewall.gateway.config import (
     VALID_TRANSPORTS,
 )
 from firewall.gateway.events import SecurityEventStream
+from firewall.gateway.audit import AuditUnavailable
+from firewall.ops.storage import StorageConfig
 from firewall.gateway.tenants import TenantBoundary, TenantRegistry
 from firewall.ops.metrics import PrometheusMetricsRegistry, TelemetryBridge
 from firewall.policy import PolicyDefinitionError, evaluate_policy
@@ -200,13 +202,10 @@ class EnforcementGateway:
         config: Optional[GatewayConfig] = None,
         *,
         tenant_sdks: Optional[Mapping[str, FirewallSDK]] = None,
+        storage: Optional[StorageConfig] = None,
     ) -> None:
         self.config = config or GatewayConfig()
         self.tenants = TenantRegistry()
-        self.events = SecurityEventStream(
-            buffer_size=self.config.event_buffer_size,
-            audit_log_path=self.config.audit_log_path,
-        )
         self.metrics = PrometheusMetricsRegistry()
         self.telemetry = TelemetryBridge(record_local=True)
         self._lock = threading.RLock()
@@ -222,6 +221,15 @@ class EnforcementGateway:
                 sdk=provided_sdks.get(tenant_id),
             )
         self.metrics.set_active_tenants(len(self.tenants.tenant_ids()))
+        try:
+            self.events = SecurityEventStream(
+                buffer_size=self.config.event_buffer_size,
+                audit_log_path=self.config.audit_log_path,
+                storage=storage,
+            )
+        except Exception:
+            self.tenants.close()
+            raise
 
     @classmethod
     def from_config(
@@ -233,7 +241,10 @@ class EnforcementGateway:
         return cls(config=config, tenant_sdks=tenant_sdks)
 
     def close(self) -> None:
-        self.tenants.close()
+        try:
+            self.tenants.close()
+        finally:
+            self.events.close()
 
     def __enter__(self) -> EnforcementGateway:
         return self
@@ -845,6 +856,19 @@ class EnforcementGateway:
             "arguments": args_copy,
         }
         effect_id: Optional[str] = None
+
+        # Persist intent before any effect attempt, including tools without receipts.
+        if self.events.audit:
+            try:
+                self.events.emit(
+                    "gateway.execution.intent", tenant_id=request.tenant_id,
+                    agent_id=request.agent_id, transport=request.transport,
+                    action=request.action, allowed=None, reason="pending",
+                    execution_id=execution_id, lease_id=lease_id,
+                )
+            except AuditUnavailable:
+                sdk.abort_execution(active_lease, reason="audit_unavailable")
+                raise
 
         # Stage 9: prepare + attempt side effect before running handler.
         if effect_type is not None:

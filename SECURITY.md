@@ -6,6 +6,7 @@ Security fixes are maintained on the current release branch. The active release 
 
 | Version | Supported |
 | --- | --- |
+| 4.1.x | In development |
 | 4.0.x | Active flagship release |
 | 3.9.x | In development |
 | 3.8.x | In development |

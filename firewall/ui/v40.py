@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from typing import Any, Mapping, Optional
 
@@ -32,7 +33,6 @@ from firewall.gateway.core import EnforcementGateway, GatewayRequest
 from firewall.gateway.health import gateway_health
 from firewall.invariants import INVARIANTS
 from firewall.mcp import MCPRequest
-from firewall.ops.storage import MigrationRunner
 from firewall.sdk import FirewallSDK
 
 
@@ -181,22 +181,32 @@ class PlatformDashboardV40:
         *,
         sdk: Optional[FirewallSDK] = None,
         gateway: Optional[EnforcementGateway] = None,
+        configured_only: bool = False,
     ) -> None:
         self._attached_sdk = sdk
         self._attached_gateway = gateway
+        self._configured_only = configured_only
+        self._sdk_only = sdk is not None and gateway is None
+        if self._sdk_only:
+            self._attached_gateway = EnforcementGateway(tenant_sdks={"default": sdk})
+        self._init_lock = threading.Lock()
         self._demo_gateway: Optional[EnforcementGateway] = None
         self._demo_outcomes: list[dict[str, Any]] = []
-        self._migration_status: Optional[dict[str, Any]] = None
 
     def _gateway(self) -> EnforcementGateway:
         if self._attached_gateway is not None:
             return self._attached_gateway
-        if self._demo_gateway is None:
-            self._demo_gateway, self._demo_outcomes = _build_demo_gateway()
+        with self._init_lock:
+            if self._demo_gateway is None:
+                self._demo_gateway, self._demo_outcomes = _build_demo_gateway()
         return self._demo_gateway
 
     def _mode(self) -> str:
-        return "attached" if (self._attached_gateway is not None or self._attached_sdk is not None) else "demo"
+        if self._configured_only:
+            return "configuration"
+        if self._sdk_only:
+            return "sdk"
+        return "attached" if self._attached_gateway is not None else "demo"
 
     def overview(self) -> dict[str, Any]:
         gw = self._gateway()
@@ -204,19 +214,17 @@ class PlatformDashboardV40:
         health = gateway_health(gw)
         total = metrics["total_decisions"]
         allow_rate = round((metrics["allowed"] / total) * 100.0, 1) if total else 0.0
-        agents_count = sum(
-            len(b.config.allowed_agents)
-            for b in gw.tenants.boundaries()
-        )
+        agents_count = len({(e.tenant_id, e.agent_id) for e in gw.events.recent(
+            limit=gw.config.event_buffer_size) if e.agent_id})
         return {
-            "version": "4.0.0",
+            "version": "4.1.0",
             "mode": self._mode(),
             "system_status": health.status,
             "decisions": total,
             "allowed": metrics["allowed"],
             "denied": metrics["denied"],
             "allow_rate_pct": allow_rate,
-            "active_agents": agents_count or len(gw.tenants.tenant_ids()),
+            "active_agents": agents_count,
             "active_tenants": metrics["active_tenants"],
             "enforced_invariants": len(INVARIANTS),
             "authorization_origins": 1,
@@ -265,6 +273,9 @@ class PlatformDashboardV40:
 
     def policies(self) -> dict[str, Any]:
         gw = self._gateway()
+        if self._sdk_only:
+            return {"mode": "sdk", "global_rules": [], "profiles": [], "tenants": [],
+                    "rollout_status": "unavailable"}
         profiles = [p.to_dict() for p in sorted(gw.config.profiles.values(), key=lambda x: x.name)]
         tenants = [
             {
@@ -349,7 +360,7 @@ class PlatformDashboardV40:
             tenant_rows.append(
                 {
                     "tenant_id": tid,
-                    "quorum_required": boundary.config.require_witness_quorum,
+                    "quorum_required": boundary.config.require_witness_quorum or sdk.require_witness_quorum,
                     "active_policy_id": active_policy.policy_id if active_policy is not None else None,
                     "threshold": active_policy.threshold if active_policy is not None else None,
                     "witnesses": list(active_policy.witness_ids) if active_policy is not None else [],
@@ -393,7 +404,7 @@ class PlatformDashboardV40:
             "mode": self._mode(),
             "event_count": len(events),
             "bundle_sha256": digest,
-            "verified": True,
+            "verified": False,
             "events": events,
         }
 
@@ -401,7 +412,7 @@ class PlatformDashboardV40:
         bundle = self.evidence()
         return {
             "format": "agent-firewall-evidence-bundle",
-            "version": "4.0",
+            "version": "4.1",
             "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             **bundle,
         }
@@ -409,20 +420,14 @@ class PlatformDashboardV40:
     def infrastructure(self) -> dict[str, Any]:
         gw = self._gateway()
         health = gateway_health(gw)
-        if self._migration_status is None:
-            runner = MigrationRunner.for_sqlite(":memory:")
-            try:
-                runner.apply()
-                self._migration_status = runner.status()
-            finally:
-                runner.close()
+        audit = gw.events.audit
         return {
             "mode": self._mode(),
             "gateway_health": health.to_dict(),
             "storage": {
-                "active_backend": "sqlite",
-                "postgres_supported": True,
-                "migrations": self._migration_status,
+                "active_backend": audit.backend if audit else "memory",
+                "ready": all(c.status == "ok" for c in health.checks if c.name == "audit_storage"),
+                "migrations": dict(audit.migrations) if audit else None,
             },
             "metrics": gw.metrics.summary(),
             "telemetry": gw.telemetry.status(),

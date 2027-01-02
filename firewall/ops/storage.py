@@ -11,7 +11,9 @@ import hashlib
 import json
 import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import os
+import uuid
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
 
@@ -25,7 +27,20 @@ class StorageConfig:
     """Validated configuration for durable platform storage."""
 
     backend: str = "sqlite"
-    dsn: str = "firewall.db"
+    dsn: str = field(default="firewall.db", repr=False)
+
+    @classmethod
+    def from_env(cls) -> Optional[StorageConfig]:
+        backend = os.environ.get("FIREWALL_STORAGE_BACKEND", "memory").lower().strip()
+        if backend == "memory":
+            if os.getenv("FIREWALL_POSTGRES_DSN") or os.getenv("FIREWALL_SQLITE_PATH"):
+                raise StorageError("set FIREWALL_STORAGE_BACKEND for the configured database")
+            return None
+        if backend == "postgres":
+            return cls(backend, os.getenv("FIREWALL_POSTGRES_DSN", ""))
+        if backend == "sqlite":
+            return cls(backend, os.getenv("FIREWALL_SQLITE_PATH", "firewall.db"))
+        raise StorageError("invalid FIREWALL_STORAGE_BACKEND")
 
     def __post_init__(self) -> None:
         backend = str(self.backend).strip().lower()
@@ -44,10 +59,8 @@ class StorageConfig:
     def to_dict(self) -> dict[str, Any]:
         # Redact credentials if present in a PostgreSQL DSN.
         safe_dsn = self.dsn
-        if self.backend == "postgres" and "@" in safe_dsn and "://" in safe_dsn:
-            scheme, rest = safe_dsn.split("://", 1)
-            _creds, host_part = rest.split("@", 1)
-            safe_dsn = f"{scheme}://***@{host_part}"
+        if self.backend == "postgres":
+            safe_dsn = "postgresql://***"
         return {"backend": self.backend, "dsn": safe_dsn}
 
 
@@ -258,11 +271,11 @@ def connect_postgres(dsn: str) -> Any:
     for module_name in ("psycopg", "psycopg2"):
         try:
             driver = __import__(module_name)
-            return driver.connect(cfg.dsn)
+            return driver.connect(cfg.dsn, connect_timeout=5, options="-c statement_timeout=10000")
         except ImportError:
             continue
         except Exception as exc:
-            raise StorageError(f"postgres connection failed ({type(exc).__name__}): {exc}") from exc
+            raise StorageError(f"postgres connection failed ({type(exc).__name__})") from None
     raise StorageError(
         "postgres backend requires optional dependency 'psycopg' or 'psycopg2' "
         "(install with: pip install 'agent-firewall-security[postgres]')"
@@ -291,11 +304,11 @@ class MigrationRunner:
         self._placeholder = "?" if backend == "sqlite" else "%s"
 
     @classmethod
-    def for_sqlite(cls, path: str | Path) -> MigrationRunner:
+    def for_sqlite(cls, path: str | Path, *, check_same_thread: bool = True) -> MigrationRunner:
         target = Path(path)
         if str(path) != ":memory:" and target.parent:
             target.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(path))
+        conn = sqlite3.connect(str(path), check_same_thread=check_same_thread)
         return cls(conn, backend="sqlite")
 
     def _ensure_tracking_table(self) -> None:
@@ -446,7 +459,10 @@ class DurableEventStore:
         self._ph = "?" if backend == "sqlite" else "%s"
 
     def append(self, event: Mapping[str, Any]) -> str:
-        event_id = str(event.get("event_id") or f"evt-{time.time_ns()}")
+        return self.insert(event)[1]
+
+    def insert(self, event: Mapping[str, Any]) -> tuple[int, str]:
+        event_id = str(event.get("event_id") or f"evt-{uuid.uuid4().hex}")
         tenant_id = str(event.get("tenant_id") or "default")
         agent_id = str(event.get("agent_id") or "")
         transport = str(event.get("transport") or "sdk")
@@ -469,7 +485,8 @@ class DurableEventStore:
                 f"INSERT INTO afw_audit_events "
                 f"(event_id, tenant_id, agent_id, transport, action, allowed, reason, "
                 f"execution_id, lease_id, payload_json, row_digest, created_at) "
-                f"VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph})",
+                f"VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph}, {ph})"
+                + (" RETURNING sequence" if self.backend == "postgres" else ""),
                 (
                     event_id,
                     tenant_id,
@@ -485,8 +502,12 @@ class DurableEventStore:
                     created_at,
                 ),
             )
+            sequence = int(cur.fetchone()[0] if self.backend == "postgres" else cur.lastrowid)
             self.connection.commit()
-            return digest
+            return sequence, digest
+        except Exception:
+            self.connection.rollback()
+            raise
         finally:
             cur.close()
 
@@ -495,6 +516,7 @@ class DurableEventStore:
         *,
         tenant_id: Optional[str] = None,
         limit: int = 100,
+        verify: bool = False,
     ) -> list[dict[str, Any]]:
         if limit <= 0:
             return []
@@ -521,6 +543,13 @@ class DurableEventStore:
         result: list[dict[str, Any]] = []
         for row in reversed(rows):
             payload = row[10] if isinstance(row[10], Mapping) else json.loads(str(row[10]))
+            if verify:
+                canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+                expected = _event_digest(
+                    *row[1:6], None if row[6] is None else bool(row[6]), row[7], canonical
+                )
+                if expected != row[11]:
+                    raise StorageError("audit event integrity check failed")
             result.append(
                 {
                     "sequence": int(row[0]),

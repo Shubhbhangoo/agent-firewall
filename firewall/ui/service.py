@@ -64,6 +64,8 @@ class Console:
         sdk: Optional[FirewallSDK] = None,
         *,
         history_limit: int = 50,
+        gateway=None,
+        configured_only: bool = False,
     ):
         if sdk is not None and not isinstance(
             sdk,
@@ -108,7 +110,10 @@ class Console:
         self._v21 = None
 
         # v4.0: operational platform dashboard projection.
-        self._v40 = None
+        from firewall.ui.v40 import PlatformDashboardV40
+        self._v40 = PlatformDashboardV40(
+            sdk=sdk, gateway=gateway, configured_only=configured_only
+        )
 
     # ------------------------------------------------------------------
     # Mode
@@ -715,10 +720,6 @@ class Console:
     # ------------------------------------------------------------------
 
     def _platform_v40(self):
-        if self._v40 is None:
-            from firewall.ui.v40 import PlatformDashboardV40
-
-            self._v40 = PlatformDashboardV40(sdk=self._attached)
         return self._v40
 
     def v40_overview(self) -> dict[str, Any]:

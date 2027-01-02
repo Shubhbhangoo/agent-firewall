@@ -17,6 +17,46 @@ permissions:
   contents: read
 
 jobs:
+  live-gateway:
+    name: Check locked install and the PostgreSQL deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install locked dependencies and verify the lockfile
+        run: |
+          python -m pip install uv
+          uv lock --check
+          uv sync --locked --extra dev --extra postgres
+      - name: Configure an isolated test database on a random loopback port
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo 'services: {postgres: {ports: ["127.0.0.1::5432"]}}' > docker-compose.override.yml
+      - name: Verify gateway readiness and attached dashboard
+        run: |
+          docker compose up --build -d --wait --wait-timeout 120 gateway
+          python - <<'PY'
+          import json, urllib.request
+          def fetch(port, path):
+              with urllib.request.urlopen(f"http://127.0.0.1:{port}/{path}", timeout=10) as response:
+                  return json.load(response)
+          assert fetch(8440, "ready")["ok"]
+          assert fetch(8441, "api/v40/overview")["mode"] == "attached"
+          storage = fetch(8441, "api/v40/infrastructure")["storage"]
+          assert storage["active_backend"] == "postgres" and storage["ready"]
+          PY
+      - name: Run locked integration tests against PostgreSQL
+        run: |
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          export AFW_TEST_POSTGRES_DSN="postgresql://firewall@$(docker compose port postgres 5432)/firewall"
+          .venv/bin/python -m pytest -q tests/test_v4_1_live_gateway.py
+      - name: Remove disposable containers and test database
+        if: always()
+        run: docker compose down --volumes
+
   supply-chain:
     name: SBOM, dependency scan & latency gate
     runs-on: ubuntu-latest

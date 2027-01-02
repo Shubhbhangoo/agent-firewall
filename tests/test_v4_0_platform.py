@@ -90,7 +90,7 @@ def test_v40_dashboard_sections_and_assets():
 
         code, overview_raw, _ = _http_get(f"{base}/api/v40/overview")
         overview = json.loads(overview_raw)
-        assert overview["version"] == "4.0.0"
+        assert overview["version"] == "4.1.0"
         assert overview["enforced_invariants"] == 33
         assert overview["authorization_origins"] == 1
         assert overview["decisions"] >= 8
@@ -341,7 +341,7 @@ def test_release_engineering_sbom_sign_manifest_and_scan(tmp_path):
     sbom = generate_sbom(ROOT)
     assert sbom["bomFormat"] == "CycloneDX"
     assert sbom["specVersion"] == "1.5"
-    assert sbom["metadata"]["component"]["version"] == "4.0.0"
+    assert sbom["metadata"]["component"]["version"] == "4.1.0"
     assert any(c["name"] == "cryptography" for c in sbom["components"])
 
     artifact = tmp_path / "release.whl"
@@ -373,8 +373,12 @@ def test_deployment_assets_and_docs_site_are_valid():
     assert "HEALTHCHECK" in dockerfile
 
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
-    for svc in ("gateway", "dashboard", "postgres", "prometheus"):
+    for svc in ("gateway", "postgres", "prometheus"):
         assert svc in compose["services"]
+    gateway = compose["services"]["gateway"]
+    assert "--dashboard-port" in gateway["command"]
+    assert "127.0.0.1:8441:8441" in gateway["ports"]
+    assert gateway["environment"]["FIREWALL_STORAGE_BACKEND"] == "postgres"
 
     prom = yaml.safe_load((ROOT / "deploy/prometheus.yml").read_text(encoding="utf-8"))
     assert prom["scrape_configs"][0]["metrics_path"] == "/metrics"

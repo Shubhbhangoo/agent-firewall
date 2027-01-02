@@ -800,6 +800,8 @@ def build_server(
     host: str = "127.0.0.1",
     port: int = 8787,
     sdk: Optional[FirewallSDK] = None,
+    gateway=None,
+    configured_only: bool = False,
     quiet: bool = False,
     control: bool = False,
     token: Optional[str] = None,
@@ -816,7 +818,12 @@ def build_server(
     constructed.
     """
 
-    console = Console(sdk=sdk)
+    if gateway is not None:
+        boundary = gateway.tenants.get(gateway.config.default_tenant)
+        if sdk is not None and sdk is not boundary.sdk:
+            raise ValueError("dashboard SDK must match the gateway default tenant")
+        sdk = boundary.sdk
+    console = Console(sdk=sdk, gateway=gateway, configured_only=configured_only)
 
     if control:
         control_token = token or secrets.token_urlsafe(
@@ -850,6 +857,8 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8787,
     sdk: Optional[FirewallSDK] = None,
+    gateway=None,
+    configured_only: bool = False,
     control: bool = False,
     token: Optional[str] = None,
 ) -> None:
@@ -859,6 +868,8 @@ def serve(
         host=host,
         port=port,
         sdk=sdk,
+        gateway=gateway,
+        configured_only=configured_only,
         control=control,
         token=token,
     )

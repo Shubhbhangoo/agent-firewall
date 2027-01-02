@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Agent Firewall v4.0 — Security Control Plane for AI Agents</title>
+  <title>Agent Firewall v4.1 — Security Control Plane for AI Agents</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="hero">
     <div class="container">
-      <p class="eyebrow">AGENT FIREWALL PLATFORM · v4.0</p>
+      <p class="eyebrow">AGENT FIREWALL PLATFORM · v4.1</p>
       <h1>Deterministic, fail-closed security for autonomous AI agents.</h1>
       <p class="lead">
         One canonical authorization origin across OpenAI, Anthropic, MCP, HTTP,
@@ -33,12 +33,11 @@
 
     <section id="quickstart" class="card">
       <h2>Five-Minute Quickstart</h2>
-      <pre><code>pip install agent-firewall-security
+      <pre><code>python -m pip install .
 
 firewall init
 firewall doctor
-firewall gateway start --demo
-firewall dashboard</code></pre>
+firewall gateway start --demo --dashboard-port 8441</code></pre>
       <p class="muted">Gateway listens on <code>http://127.0.0.1:8440</code> (including <code>/metrics</code> and SSE <code>/v1/events/stream</code>). Dashboard runs at <code>http://127.0.0.1:8441</code>.</p>
     </section>
 
@@ -58,7 +57,7 @@ firewall dashboard</code></pre>
   </main>
 
   <footer class="container footer">
-    <p>Agent Firewall v4.0 · MIT License · Zero mandatory runtime bloat · 33 enforced invariants · 1 authorization origin</p>
+    <p>Agent Firewall v4.1 · MIT License · 33 enforced invariants · 1 authorization origin</p>
   </footer>
 
   <script src="app.js" defer></script>

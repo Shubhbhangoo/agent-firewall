@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import http.client
+import threading
 import json
 import sys
 import urllib.error
@@ -18,6 +20,7 @@ from firewall.gateway.config import (
 from firewall.gateway.core import EnforcementGateway
 from firewall.gateway.health import run_doctor
 from firewall.gateway.server import build_gateway_server
+from firewall.ops.storage import StorageConfig, StorageError
 
 
 def register(subparsers: Any) -> None:
@@ -45,6 +48,8 @@ def register(subparsers: Any) -> None:
     gw_start.add_argument("--config", default=None, help="Path to gateway configuration YAML.")
     gw_start.add_argument("--host", default=None, help="Bind host override.")
     gw_start.add_argument("--port", type=int, default=None, help="Bind port override.")
+    gw_start.add_argument("--dashboard-port", type=int, help="Serve the live read-only dashboard on this port.")
+    gw_start.add_argument("--dashboard-host", default="127.0.0.1", help="Private dashboard bind address.")
     gw_start.add_argument(
         "--demo",
         action="store_true",
@@ -165,21 +170,34 @@ def _command_gateway_check_config(args: argparse.Namespace) -> int:
 def _command_gateway_health(args: argparse.Namespace) -> int:
     url = args.url.rstrip("/") + "/health"
     try:
-        with urllib.request.urlopen(url, timeout=5) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+        try:
+            response = urllib.request.urlopen(url, timeout=5)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        with response as resp:
             code = resp.status
-    except urllib.error.HTTPError as exc:
-        payload = json.loads(exc.read().decode("utf-8"))
-        code = exc.code
-    except Exception as exc:
-        err = {"ok": False, "status": "unreachable", "error": str(exc)}
-        print(json.dumps(err, indent=2) if args.json else f"error: {exc}", file=sys.stderr if not args.json else sys.stdout)
+            raw = resp.read(1048577)
+            if len(raw) > 1048576:
+                raise ValueError
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict) or type(payload.get("ok")) is not bool:
+                raise ValueError
+            if payload.get("status") not in ("healthy", "degraded", "unhealthy"):
+                raise ValueError
+    except (ValueError, RecursionError, OSError, http.client.HTTPException) as exc:
+        reason = "invalid_response" if isinstance(exc, (ValueError, RecursionError)) else "unreachable"
+        if args.as_json:
+            print(json.dumps({"ok": False, "status": reason, "error": type(exc).__name__}))
+        else:
+            print(f"error: gateway {reason} ({type(exc).__name__})", file=sys.stderr)
         return 1
+    if code != 200 or payload["status"] == "unhealthy":
+        payload["ok"] = False
     if args.as_json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         print(f"gateway {payload.get('status', 'unknown')} (HTTP {code})")
-    return 0 if code == 200 and payload.get("ok") else 1
+    return 0 if payload["ok"] else 1
 
 
 def _command_gateway_start(args: argparse.Namespace) -> int:
@@ -189,9 +207,13 @@ def _command_gateway_start(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    gateway = EnforcementGateway(config)
     try:
-        if args.demo or args.config is None:
+        gateway = EnforcementGateway(config, storage=StorageConfig.from_env())
+    except StorageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    try:
+        if args.demo:
             _register_demo_tools(gateway)
         host = args.host or config.host
         port = args.port if args.port is not None else config.port
@@ -199,6 +221,7 @@ def _command_gateway_start(args: argparse.Namespace) -> int:
             summary = {
                 "ok": True,
                 "mode": "check-only",
+                "storage": gateway.events.audit.backend if gateway.events.audit else "memory",
                 "host": host,
                 "port": port,
                 "tenants": list(gateway.tenants.tenant_ids()),
@@ -220,30 +243,49 @@ def _command_gateway_start(args: argparse.Namespace) -> int:
             print(json.dumps(summary, indent=2, sort_keys=True))
             return 0
 
+        dashboard = None
+        thread = None
         server = build_gateway_server(gateway, host=host, port=port, quiet=False)
-        bound_host, bound_port = server.server_address[:2]
-        print(
-            "Agent Firewall Universal Enforcement Gateway v3.9\n"
-            f"  listening: http://{bound_host}:{bound_port}\n"
-            f"  health:    http://{bound_host}:{bound_port}/health\n"
-            f"  events:    http://{bound_host}:{bound_port}/v1/events/stream\n"
-            f"  mcp:       http://{bound_host}:{bound_port}/v1/mcp\n"
-            f"  openai:    http://{bound_host}:{bound_port}/v1/openai/tool-call\n"
-            f"  anthropic: http://{bound_host}:{bound_port}/v1/anthropic/tool-use\n"
-            f"  tenants:   {', '.join(gateway.tenants.tenant_ids())}\n"
-            "  Ctrl+C to stop",
-            flush=True,
-        )
         try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+            if args.dashboard_port is not None:
+                from firewall.ui.server import build_server
+                dashboard = build_server(
+                    gateway=gateway, host=args.dashboard_host, port=args.dashboard_port,
+                )
+                thread = threading.Thread(target=dashboard.serve_forever, daemon=True)
+                thread.start()
+                print(f"Read-only dashboard at http://{args.dashboard_host}:{dashboard.server_port} (private access only)")
+            _serve_gateway(server, gateway)
         finally:
-            server.shutdown()
+            if dashboard is not None:
+                if thread is not None and thread.is_alive():
+                    dashboard.shutdown()
+                    thread.join()
+                dashboard.server_close()
             server.server_close()
         return 0
     finally:
         gateway.close()
+
+
+def _serve_gateway(server, gateway: EnforcementGateway) -> None:
+    bound_host, bound_port = server.server_address[:2]
+    print(
+        "Agent Firewall Universal Enforcement Gateway v4.1\n"
+        f"  listening: http://{bound_host}:{bound_port}\n"
+        f"  health:    http://{bound_host}:{bound_port}/health\n"
+        f"  events:    http://{bound_host}:{bound_port}/v1/events/stream\n"
+        f"  mcp:       http://{bound_host}:{bound_port}/v1/mcp\n"
+        f"  openai:    http://{bound_host}:{bound_port}/v1/openai/tool-call\n"
+        f"  anthropic: http://{bound_host}:{bound_port}/v1/anthropic/tool-use\n"
+        f"  tenants:   {', '.join(gateway.tenants.tenant_ids())}\n"
+        "  Ctrl+C to stop",
+        flush=True,
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
 
 
 def _command_dashboard(args: argparse.Namespace) -> int:
@@ -271,6 +313,7 @@ def _command_dashboard(args: argparse.Namespace) -> int:
                         "port": args.port,
                         "control": bool(args.control),
                         "config_loaded": args.config is not None,
+                        "source": "configuration" if gateway else "demo",
                     },
                     indent=2,
                     sort_keys=True,
@@ -279,10 +322,14 @@ def _command_dashboard(args: argparse.Namespace) -> int:
             return 0
         from firewall.ui.server import serve
 
+        print("Standalone configuration preview." if gateway else "Standalone demo with simulated activity.")
+        print("For live traffic, run firewall gateway start --dashboard-port 8441")
         serve(
             host=args.host,
             port=args.port,
             sdk=sdk,
+            gateway=gateway,
+            configured_only=gateway is not None,
             control=bool(args.control),
         )
         return 0

@@ -18,6 +18,7 @@ from firewall.gateway.adapters import (
 )
 from firewall.gateway.core import EnforcementGateway, GatewayRequest
 from firewall.gateway.health import gateway_health
+from firewall.gateway.audit import AuditUnavailable
 
 
 MAX_BODY_BYTES = 256 * 1024
@@ -217,6 +218,16 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             self.gateway.events.unsubscribe(sub)
 
     def do_POST(self) -> None:  # noqa: N802
+        try:
+            self._dispatch_post()
+        except AuditUnavailable:
+            self._send_json(
+                {"error": "audit_unavailable", "retryable": False,
+                 "message": "Reconcile execution state before retrying."},
+                HTTPStatus.SERVICE_UNAVAILABLE,
+            )
+
+    def _dispatch_post(self) -> None:
         path = urlparse(self.path).path
         body = self._read_json_body()
         if body is None:

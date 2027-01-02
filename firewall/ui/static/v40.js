@@ -80,7 +80,15 @@
       bodyHost.textContent = "Loading…";
       try {
         const data = await fetchJson(`/api/v40/${name}`);
+        if (active !== name) return;
         bodyHost.textContent = "";
+        const source = {
+          attached: "Live gateway · decision counts since startup",
+          sdk: "Attached SDK · gateway traffic unavailable",
+          configuration: "Configuration preview · no live traffic",
+          demo: "Demo · simulated activity",
+        };
+        bodyHost.appendChild(el("p", { class: "v40-source", text: source[data.mode] || "Source unknown" }));
 
         if (name === "overview") {
           bodyHost.appendChild(el("div", { class: "v40-kpis" }, [
@@ -98,7 +106,7 @@
             ev.agent_id,
             ev.transport,
             ev.action,
-            el("span", { class: `v40-pill ${ev.allowed ? "v40-pill--ok" : "v40-pill--deny"}`, text: ev.allowed ? "allow" : "deny" }),
+            ev.allowed == null ? "pending" : el("span", { class: `v40-pill ${ev.allowed ? "v40-pill--ok" : "v40-pill--deny"}`, text: ev.allowed ? "allow" : "deny" }),
             ev.reason,
           ]);
           bodyHost.appendChild(renderTable(["Tenant", "Agent", "Transport", "Action", "Outcome", "Reason"], rows));
@@ -183,7 +191,7 @@
           });
           bodyHost.appendChild(el("div", { class: "v40-kpis" }, [
             kpi("Events", data.event_count),
-            kpi("Verified", String(data.verified)),
+            kpi("Integrity", "Digest only"),
             kpi("SHA-256", (data.bundle_sha256 || "").slice(0, 12) + "…"),
           ]));
           bodyHost.appendChild(el("div", { class: "v40-actions" }, [exportBtn]));
@@ -191,8 +199,8 @@
           bodyHost.appendChild(el("div", { class: "v40-kpis" }, [
             kpi("Gateway", data.gateway_health.status),
             kpi("Storage", data.storage.active_backend),
-            kpi("Schema Ver", data.storage.migrations.current_version),
-            kpi("Postgres Ready", String(data.storage.postgres_supported)),
+            kpi("Schema version", data.storage.migrations?.current_version ?? "—"),
+            kpi("Audit storage", data.storage.ready ? "Ready" : "Unavailable"),
             kpi("OTel Installed", String(data.telemetry.opentelemetry_installed)),
             kpi("Buffered Spans", data.telemetry.buffered_spans),
           ]));

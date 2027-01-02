@@ -1,4 +1,4 @@
-# Agent Firewall v4.0
+# Agent Firewall v4.1
 
 **Deterministic, fail-closed security platform for autonomous AI agents.**
 
@@ -11,17 +11,21 @@ production deployment tooling.
 ## 5-Minute Quickstart
 
 ```bash
-pip install agent-firewall-security
+python -m pip install .
 
 firewall init
 firewall doctor
-firewall gateway start --demo
-firewall dashboard
+firewall gateway start --demo --dashboard-port 8441
 ```
 
 - **Gateway:** `http://127.0.0.1:8440` (`/health`, `/metrics`, `/v1/events/stream`, `/v1/mcp`, `/v1/openai/tool-call`, `/v1/anthropic/tool-use`)
 - **8-Section Dashboard:** `http://127.0.0.1:8441` (Overview, Agents, Policies, Executions, Witnesses, Incidents, Evidence, Infrastructure)
 - **Interactive Docs Site:** open `site/index.html`
+
+The dashboard shares its gateway's live counters and events. Running
+`firewall dashboard` separately opens a labeled demo. Use the
+[v4.1 operations guide](docs/v4.1-live-gateway.md) to configure durable
+audit storage and test readiness before deployment.
 
 ## Measured Local Benchmarks
 
@@ -37,7 +41,7 @@ See [docs/v4.0-benchmarks.md](docs/v4.0-benchmarks.md).
 ## Production Deployment
 
 ```bash
-# Docker Compose (gateway + dashboard + PostgreSQL 16 + Prometheus)
+# Set POSTGRES_PASSWORD in the environment first.
 docker compose up --build
 
 # Database migrations & signed backups
@@ -48,7 +52,9 @@ firewall sbom --out sbom.cdx.json
 
 See [docs/v4.0-deployment-guide.md](docs/v4.0-deployment-guide.md) and `deploy/k8s/`.
 
-## v4.0 Documentation Suite
+## Documentation
+
+- [v4.1 live dashboard and durable gateway audit](docs/v4.1-live-gateway.md)
 
 - [Five-Minute Quickstart](docs/v4.0-quickstart.md)
 - [Production Deployment Guide](docs/v4.0-deployment-guide.md)

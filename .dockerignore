@@ -1,0 +1,14 @@
+**
+!pyproject.toml
+!README.md
+!CHANGELOG.md
+!SECURITY.md
+!MANIFEST.in
+!firewall/
+!firewall/**/*.py
+!firewall/py.typed
+!firewall/ui/static/**
+!docs/
+!docs/*.md
+!examples/
+!examples/*.py

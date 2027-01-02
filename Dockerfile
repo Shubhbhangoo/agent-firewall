@@ -26,7 +26,7 @@ RUN groupadd --system --gid 10001 firewall && \
 WORKDIR /app
 COPY --from=builder /wheels /wheels
 COPY pyproject.toml README.md ./
-RUN pip install /wheels/*.whl && rm -rf /wheels && \
+RUN set -- /wheels/*.whl && pip install "${1}[postgres]" && rm -rf /wheels && \
     mkdir -p /data && chown -R firewall:firewall /app /data
 
 USER firewall

@@ -4,6 +4,7 @@ include examples/framework_integrations.py
 include examples/witness_demo.py
 include examples/trust_demo.py
 include docs/v4.0-quickstart.md
+include docs/v4.1-live-gateway.md
 include docs/v4.0-deployment-guide.md
 include docs/v4.0-threat-model.md
 include docs/v4.0-security-review.md

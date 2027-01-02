@@ -6,7 +6,11 @@ metadata:
   labels:
     app: agent-firewall-gateway
 spec:
-  replicas: 2
+  # Audit storage is shared. Signing keys and replay state are process-local.
+  # Avoid routing the same authorization domain to independent SDKs.
+  replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: agent-firewall-gateway
@@ -29,7 +33,15 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gateway
-          image: agent-firewall:4.0.0
+          image: agent-firewall:4.1.0
+          env:
+            - name: FIREWALL_STORAGE_BACKEND
+              value: postgres
+            - name: FIREWALL_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: agent-firewall-db
+                  key: dsn
           imagePullPolicy: IfNotPresent
           args:
             - firewall

@@ -7,9 +7,12 @@ import json
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Optional
+
+from firewall.gateway.audit import GatewayAudit
+from firewall.ops.storage import StorageConfig, StorageError
 
 
 _REDACTED_KEYS: frozenset[str] = frozenset(
@@ -91,6 +94,7 @@ class SecurityEventStream:
         *,
         buffer_size: int = 1000,
         audit_log_path: Optional[str | Path] = None,
+        storage: Optional[StorageConfig] = None,
     ) -> None:
         if isinstance(buffer_size, bool) or not isinstance(buffer_size, int) or buffer_size <= 0:
             raise ValueError("buffer_size must be a positive integer")
@@ -100,6 +104,19 @@ class SecurityEventStream:
         self._subscribers: list[tuple[queue.Queue[SecurityEvent], Optional[str]]] = []
         self._audit_log_path = Path(audit_log_path) if audit_log_path else None
         self._audit_errors = 0
+        self.audit = GatewayAudit(storage) if storage is not None else None
+        if self.audit:
+            try:
+                for row in self.audit.recover(buffer_size):
+                    self._buffer.append(SecurityEvent(**row))
+                    self._sequence = row["sequence"]
+            except Exception:
+                self.audit.close()
+                raise StorageError("cannot restore recent gateway events") from None
+
+    def close(self) -> None:
+        if self.audit:
+            self.audit.close()
 
     @property
     def audit_errors(self) -> int:
@@ -143,6 +160,12 @@ class SecurityEventStream:
                 lease_id=lease_id,
                 details=safe_details,
             )
+            if self.audit:
+                payload = event.to_dict()
+                del payload["sequence"]
+                sequence = self.audit.append(payload)
+                self._sequence = sequence
+                event = replace(event, sequence=sequence)
             self._buffer.append(event)
             subscribers = list(self._subscribers)
             if self._audit_log_path is not None:

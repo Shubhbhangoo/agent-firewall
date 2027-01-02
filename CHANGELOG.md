@@ -1,5 +1,17 @@
 # Changelog
 
+## [4.1.0] — Unreleased
+
+- Added `gateway start --dashboard-port` to serve the eight operational
+  sections from the running gateway. SDK, preview and demo views identify
+  their sources. Demo tools now require explicit `--demo`.
+- Wired SQLite and PostgreSQL audit events into the gateway. Startup checks
+  migrations and restores recent events. Durable mode records execution
+  intent before calling a tool and blocks new writes after a storage failure.
+- Fixed `gateway health --json` for unreachable gateways and malformed
+  replies. Refreshed the lockfile and added PostgreSQL and Compose checks.
+- See the [v4.1 operations guide](docs/v4.1-live-gateway.md) before upgrading.
+
 ## [4.0.0] — Unreleased
 
 - Added **8-section operational security dashboard** (`firewall/ui/v40.py`,
