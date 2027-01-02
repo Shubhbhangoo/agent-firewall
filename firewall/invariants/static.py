@@ -21,6 +21,58 @@ from firewall.invariants.model import (
 )
 
 
+# The remote collector may present a TLS client certificate, but it must
+# never import a vote signer or turn a transport reply into authority.
+def check_witness_independence_soundness() -> InvariantResult:
+    """Check the client/server separation that is visible in package source."""
+    name = "WITNESS_INDEPENDENCE_SOUNDNESS"
+    root = source.package_root()
+    if root is None:
+        return unverifiable(name, "cannot inspect the witness implementation")
+    required = {
+        "witness_client.py": {"quorum_submit_receipt", "quorum_confirm", "verify"},
+        "witness_protocol.py": {"verify_checkpoint_signature", "verify_receipt_signature"},
+        "witness_server.py": {"sign", "checkpoint", "verify"},
+    }
+    forbidden = {
+        "Ed25519PrivateKey", "InProcessQuorumWitness", "WitnessLedger",
+        "WitnessServer", "witness_server", "sign", "from_private_bytes",
+        "load_pem_private_key", "load_der_private_key",
+    }
+    findings = []
+    for module, calls in required.items():
+        try:
+            tree = source.parse_module(root / module)
+        except (OSError, source.ParseFailure):
+            return unverifiable(name, f"cannot inspect {module}")
+        referenced = set()
+        called = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.alias):
+                referenced.update(node.name.split("."))
+            elif isinstance(node, ast.ImportFrom):
+                referenced.update((node.module or "").split("."))
+            elif isinstance(node, ast.Name):
+                referenced.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                referenced.add(node.attr)
+            elif isinstance(node, ast.Call):
+                called.add(source.called_name(node))
+        for missing in sorted(calls - called):
+            findings.append(f"{module} no longer calls {missing}")
+        if module != "witness_server.py":
+            for symbol in sorted(referenced & forbidden):
+                findings.append(f"{module} references witness signing code {symbol}")
+        if module != "witness_protocol.py" and "CERT_REQUIRED" not in referenced:
+            findings.append(f"{module} lacks mandatory peer certificate verification")
+        for symbol in sorted(referenced & {"CERT_NONE", "CERT_OPTIONAL", "AuthorizationResult"}):
+            findings.append(f"{module} references {symbol}")
+    if findings:
+        return violated(name, "remote witness boundaries changed", tuple(findings))
+    return holds(name, "The remote client and protocol have no direct signing path, "
+                 "both TLS peers require certificates, and votes go through the SDK.")
+
+
 #: Only these modules may construct an ``AuthorizationResult``.
 #:
 #: ``firewall/authorization.py`` owns the verdict type and the constraint

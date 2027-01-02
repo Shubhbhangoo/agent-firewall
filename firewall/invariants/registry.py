@@ -1,4 +1,4 @@
-"""The twenty-six named security invariants, and the suite that runs them.
+"""The twenty-seven named security invariants, and the suite that runs them.
 
 Each invariant is a claim about every execution of the platform, stated
 here in one sentence and checked by exactly one function. The registry
@@ -18,7 +18,7 @@ Two properties of the suite matter as much as the individual checks.
 
 **Unverifiable is not passing.** :attr:`InvariantReport.holds` is false
 whenever any invariant is ``UNVERIFIABLE``, and :func:`assert_all`
-raises on it. Seventeen of the twenty-six need state to examine --
+raises on it. Seventeen of the twenty-seven need state to examine --
 delegation edges, an attenuation, a revocation, a policy transformation,
 a simulation, an authority envelope either side of a lineage edge, a
 recorded Aegis history, recorded executions, a recorded execution lineage,
@@ -340,7 +340,7 @@ def _epoch_coverage(
     return runtime.check_authority_epoch_coverage(sdk)
 
 
-#: The twenty-six invariants, in the order they are reported.
+#: The twenty-seven invariants, in the order they are reported.
 #:
 #: Ordered structural-first: the three source-level invariants describe
 #: the shape of the code and hold or fail regardless of what the SDK has
@@ -673,6 +673,17 @@ INVARIANTS: tuple[Invariant, ...] = (
         needs_state=True,
     ),
     Invariant(
+        name="WITNESS_INDEPENDENCE_SOUNDNESS",
+        statement=(
+            "The remote collector uses public keys to verify witness votes "
+            "and submits them to the SDK. Only the server signs votes. "
+            "Both TLS peers require certificates. Deployment ownership and "
+            "machine isolation remain operator responsibilities."
+        ),
+        runner=_static(static.check_witness_independence_soundness),
+        needs_state=False,
+    ),
+    Invariant(
         name="AUTHORITY_EPOCH_COVERAGE",
         statement=(
             "Every write that can widen authority opens an authority "
@@ -726,7 +737,7 @@ def check_all(
     *,
     policy_history: Optional[Sequence[Any]] = None,
 ) -> InvariantReport:
-    """Run all twenty-six invariants and return the report.
+    """Run all twenty-seven invariants and return the report.
 
     Never raises for a failing invariant -- a violation is data, and a
     caller inspecting a report is the normal case. Use
@@ -753,7 +764,7 @@ def assert_all(
     *,
     policy_history: Optional[Sequence[Any]] = None,
 ) -> InvariantReport:
-    """Run all twenty-six invariants; raise unless every one ``HOLDS``.
+    """Run all twenty-seven invariants; raise unless every one ``HOLDS``.
 
     Raises :class:`~firewall.invariants.model.InvariantViolation` on a
     violation *or* an unverifiable result. Accepting unverifiables here

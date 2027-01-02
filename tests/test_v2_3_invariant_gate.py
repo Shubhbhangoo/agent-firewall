@@ -498,6 +498,7 @@ _NUMBER_WORDS = {
     24: "twenty-four",
     25: "twenty-five",
     26: "twenty-six",
+    27: "twenty-seven",
 }
 
 

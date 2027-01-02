@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.7.0] — Unreleased
+
+- Added a standalone witness service with mutual TLS, pinned checkpoint
+  issuer and public key inventory, and a SQLite ledger per witness.
+  The service returns the stored vote on retry or disagreement and refuses
+  to start with a missing database or invalid history.
+- Added `WitnessPool.collect` for bounded parallel collection through the
+  existing SDK. Higher signed positions block reuse of older confirmations
+  across restarts. A failed decision write leaves no new confirmation in memory.
+- Added `firewall witness keygen`, `init`, `serve`, `status`, `inspect`,
+  `firewall quorum health` and read-only `firewall quorum verify`.
+- Added the structural invariant `WITNESS_INDEPENDENCE_SOUNDNESS` and a
+  [three-process demo and deployment guide](docs/v3.7-independent-witnesses.md).
+- Fixed `FirewallSDK.close()` to release both the anchor and quorum databases.
+
 ## [3.6.0] — Unreleased
 
 - Each quorum witness must use a distinct Ed25519 public key. Repeating

@@ -1,6 +1,6 @@
-"""A canonically exercised estate, so all twenty-six invariants can be run.
+"""A canonically exercised estate, so all twenty-seven invariants can be run.
 
-Seventeen of the twenty-six invariants are claims about live state: a
+Seventeen of the twenty-seven invariants are claims about live state: a
 signed delegation edge, an attenuation, a propagated revocation, an
 applied policy transformation, a simulation that ran, an authority
 envelope projected either side of a lineage edge, a recorded Aegis
@@ -22,7 +22,7 @@ here can grant authority: the estate is built by asking the firewall to
 do things, and the invariant checks then read what happened.
 
 **What a green exercised run means, and what it does not.** It means the
-twenty-six invariants hold over *this* estate: the algebra of narrowing, the
+twenty-seven invariants hold over *this* estate: the algebra of narrowing, the
 propagation of revocation, the isolation of simulation, the verified
 side-effect chain and the structural claims about the source tree all
 survive being exercised. It does not certify a deployment. A production estate has capabilities, policies and
@@ -783,7 +783,7 @@ def unexercised_names(
 
     A non-empty result from a canonical run is a finding about this
     module: a state-dependent invariant exists that the estate does not
-    reach, and the strict gate is quietly narrower than twenty-six.
+    reach, and the strict gate is quietly narrower than twenty-seven.
     """
 
     from firewall.invariants.model import InvariantStatus

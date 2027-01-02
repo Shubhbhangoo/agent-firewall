@@ -1,4 +1,11 @@
 .venv/
+# Local witness signing and TLS material
+*.sign
+*.key
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 __pycache__/
 .pytest_cache/
 *.pyc

@@ -7202,10 +7202,16 @@ class FirewallSDK:
 
         return self.quorum.status(kind, anchor_id)
 
+    def quorum_observe_remote_head(self, receipt: QuorumReceipt) -> None:
+        """Retain a higher signed position as a restriction on local progress."""
+        self.quorum.observe_remote_head(receipt)
+
     def quorum_confirm(
         self,
         kind: Any,
         anchor_id: str,
+        *,
+        expected_checkpoint_id: Optional[str] = None,
     ) -> QuorumDecision:
         """Decide whether this anchor's round has been won.
 
@@ -7215,7 +7221,9 @@ class FirewallSDK:
         has been confirmed stays confirmed.
         """
 
-        return self.quorum.confirm_quorum(kind, anchor_id)
+        return self.quorum.confirm_quorum(
+            kind, anchor_id, expected_checkpoint_id=expected_checkpoint_id
+        )
 
     def quorum_confirmed(
         self,
@@ -7726,6 +7734,12 @@ class FirewallSDK:
                 AnchorKind.LINEAGE_HEAD.value, lineage.lineage_id
             ) in self.quorum.poisoned():
                 return "anchor_quorum_unverifiable"
+            if decision is None and self.quorum.remote_heads(
+                AnchorKind.LINEAGE_HEAD, lineage.lineage_id
+            ):
+                status = self.quorum.status(AnchorKind.LINEAGE_HEAD, lineage.lineage_id)
+                if status.reason in ("anchor_rewind", "anchor_quorum_split"):
+                    return status.reason
             checkpoint = self.anchors.last_confirmed(
                 AnchorKind.LINEAGE_HEAD,
                 lineage.lineage_id,
@@ -12310,6 +12324,24 @@ class FirewallSDK:
         temporal_store_error = None
         lineage_store_error = None
         state_commit_store_error = None
+        quorum_store_error = None
+        anchor_store_error = None
+
+        if self._quorum_store is not None:
+            try:
+                self._quorum_store.close()
+            except Exception as exc:
+                quorum_store_error = exc
+            finally:
+                self._quorum_store = None
+
+        if self._anchor_store is not None:
+            try:
+                self._anchor_store.close()
+            except Exception as exc:
+                anchor_store_error = exc
+            finally:
+                self._anchor_store = None
 
         if self._delegation_store is not None:
             try:
@@ -12442,6 +12474,12 @@ class FirewallSDK:
 
         if state_commit_store_error is not None:
             raise state_commit_store_error
+
+        if quorum_store_error is not None:
+            raise quorum_store_error
+
+        if anchor_store_error is not None:
+            raise anchor_store_error
 
         if monitor_error is not None:
             raise monitor_error

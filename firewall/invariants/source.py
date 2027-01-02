@@ -81,14 +81,8 @@ def parse_module(path: Path) -> ast.Module:
     it. So the cache cannot change an answer; it can only stop the same
     answer being computed again.
 
-    That matters because of how the suite is shaped. Each of the
-    twenty-six invariants parses the whole package independently, and
-    each census walks the trees it parsed, so a single ``assert_all``
-    parsed every module twenty-six times. Nothing cached it: the suite
-    was correct but quadratic in a constant nobody had measured, and a
-    test file that runs the suite ten times paid for it ten times over.
-    Memoising here makes the parse cost per *process* rather than per
-    invariant.
+    Multiple checks inspect the same modules. Cache the parse per process
+    so each check can walk the tree without reparsing unchanged files.
 
     Callers must keep treating the returned tree as read-only. Mutating a
     cached AST would leak the mutation into every later check, which is a

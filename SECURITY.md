@@ -6,6 +6,7 @@ Security fixes are maintained on the current release branch. The active release 
 
 | Version | Supported |
 | --- | --- |
+| 3.7.x | In development |
 | 3.6.x | In development |
 | 3.5.x | Yes |
 | 3.4.x | Yes |
@@ -34,6 +35,26 @@ Please do not open a public GitHub issue for an undisclosed security vulnerabili
 Report security issues through the repository's private security reporting mechanism on GitHub. Include a clear description of the affected component, the security impact, reproduction steps or a minimal proof of concept, and the version or commit where the issue was observed.
 
 Please avoid including real credentials, production API keys, personal data, or other secrets in the report.
+
+## v3.7 Security Boundary
+
+Remote witnessing is opt-in. A witness checks a pinned issuer signature,
+its local trust inventory and its last signed position before returning
+a vote. Its database commits before the response is sent. The firewall
+authenticates the response under a separately configured public key and
+uses the same quorum journal as local callers. Reaching a threshold creates
+no authorization.
+
+Use distinct administrative boundaries for each witness and a dedicated
+client CA. Any client trusted by that CA can inspect history and submit
+issuer-signed checkpoints. Protect backups and each signing key separately.
+Restoring an older database can erase a witness's knowledge of later
+positions. Witnesses cannot establish the truth of an issuer's statement
+or detect a disagreement they never receive.
+
+`WITNESS_INDEPENDENCE_SOUNDNESS` checks source-level separation of client
+and signer. Host ownership, key custody and network isolation require
+deployment review. See the [operator guide](docs/v3.7-independent-witnesses.md).
 
 ## v3.6 Security Boundary
 

@@ -25,6 +25,8 @@ def build_parser() -> argparse.ArgumentParser:
     # Kept so the v1.9 command registrars can attach new subcommands
     # without re-creating the (single) subparsers action.
     parser._firewall_subparsers = subparsers
+    from firewall.cli_witness import register
+    register(subparsers)
 
     # ------------------------------------------------------------------
     # v1.7 configuration and inspection
@@ -1189,6 +1191,10 @@ def main(
     )
 
     command = args.command
+
+    if command in ("witness", "quorum"):
+        from firewall.cli_witness import run
+        return run(args)
 
     if command == "init":
         return command_init(

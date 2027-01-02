@@ -1,0 +1,3 @@
+include examples/witness_demo.py
+include docs/v3.7-independent-witnesses.md
+include SECURITY.md CHANGELOG.md

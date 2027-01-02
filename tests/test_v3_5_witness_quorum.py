@@ -2154,7 +2154,7 @@ class TestTheInvariant:
         assert "No single external witness" in entry.statement
         assert "threshold of distinct trusted witnesses" in entry.statement
         assert entry.needs_state is True
-        assert len(INVARIANTS) == 26
+        assert len(INVARIANTS) == 27
 
     def test_a_source_census_violation_is_reported(self, monkeypatch):
         monkeypatch.setattr(

@@ -1298,6 +1298,7 @@ class WitnessQuorumJournal:
 
         self._bindings: dict[str, CheckpointPolicyBinding] = {}
         self._targets: dict[tuple[str, str], CheckpointPolicyBinding] = {}
+        self._remote_heads: dict[tuple[str, str], dict[str, QuorumReceipt]] = {}
         self._votes: dict[tuple[str, str, int], dict[str, QuorumReceipt]] = {}
         self._dissent: dict[
             tuple[str, str, int], dict[str, QuorumReceipt]
@@ -2307,10 +2308,59 @@ class WitnessQuorumJournal:
     # Confirmation
     # ------------------------------------------------------------------
 
+    def observe_remote_head(self, receipt: QuorumReceipt) -> None:
+        """Remember authenticated progress ahead of a round without adding a vote."""
+        with self._lock:
+            if not self._trusted_head(receipt):
+                raise QuorumSignatureError("untrusted remote head")
+            key = (receipt.anchor_kind, receipt.anchor_id)
+            heads = self._remote_heads.setdefault(key, {})
+            previous = heads.get(receipt.witness_id)
+            if previous and previous.sequence >= receipt.sequence:
+                return
+            heads[receipt.witness_id] = receipt
+            if self._backend is not None:
+                try:
+                    self._backend.insert_remote_head(receipt)
+                except Exception as exc:
+                    self._poison(*key, "could not persist a signed remote head")
+                    raise QuorumStoreError("failed to store remote head") from exc
+
+    def _trusted_head(self, receipt: QuorumReceipt) -> bool:
+        return bool(
+            self._active and receipt.policy_id == self._active.policy_id
+            and self._active.trusts(receipt.witness_id)
+            and self.verify_receipt(receipt)
+        )
+
+    def _remote_refusal(
+        self, record: CheckpointPolicyBinding | QuorumDecision
+    ) -> Optional[str]:
+        heads = self._remote_heads.get((record.anchor_kind, record.anchor_id), {})
+        if any(head.sequence > record.sequence for head in heads.values()):
+            return "anchor_rewind"
+        for head in heads.values():
+            if head.sequence == record.sequence and head.statement != (
+                record.digest, record.checkpoint_id
+            ):
+                return "anchor_quorum_split"
+        return None
+
+    def remote_heads(self, kind: Any, anchor_id: str) -> tuple[QuorumReceipt, ...]:
+        """Signed higher positions observed during collection, never extra votes."""
+        resolved = anchor_kind_of(kind)
+        if resolved is None or not isinstance(anchor_id, str):
+            return ()
+        with self._lock:
+            heads = self._remote_heads.get((resolved.value, anchor_id), {})
+            return tuple(heads[name] for name in sorted(heads))
+
     def confirm_quorum(
         self,
         kind: Any,
         anchor_id: str,
+        *,
+        expected_checkpoint_id: Optional[str] = None,
     ) -> QuorumDecision:
         """Decide whether this anchor's round has been won.
 
@@ -2350,6 +2400,10 @@ class WitnessQuorumJournal:
             key = (resolved.value, anchor_id)
             target = self._targets.get(key)
 
+            if expected_checkpoint_id is not None and (
+                target is None or expected_checkpoint_id != target.checkpoint_id
+            ):
+                raise QuorumCheckpointMismatchError("the round was superseded")
             if key in self._poisoned or target is None:
                 poisoned = key in self._poisoned
                 sequence = target.sequence if target else 0
@@ -2383,6 +2437,15 @@ class WitnessQuorumJournal:
 
             round_key = (resolved.value, anchor_id, int(target.sequence))
             existing = self._decisions.get(round_key)
+            refusal = self._remote_refusal(target)
+            if refusal:
+                return QuorumDecision.derive(
+                    anchor_kind=resolved.value, anchor_id=anchor_id,
+                    sequence=target.sequence, digest=target.digest,
+                    checkpoint_id=target.checkpoint_id, policy_id=target.policy_id,
+                    threshold=self._threshold_locked(target), witness_ids=(),
+                    satisfied=False, reason=refusal, at=self._now(),
+                )
 
             # Monotonic: a confirmed position is never re-decided. Re-run
             # the counting and a deployment that lost a witness would watch
@@ -2512,16 +2575,6 @@ class WitnessQuorumJournal:
         round_key: tuple[str, str, int],
         anchor_key: tuple[str, str],
     ) -> None:
-        self._decisions[round_key] = decision
-
-        if decision.satisfied:
-            current = self._confirmed.get(anchor_key)
-
-            if current is None or int(decision.sequence) > int(
-                current.sequence
-            ):
-                self._confirmed[anchor_key] = decision
-
         if self._backend is not None:
             try:
                 self._backend.insert_decision(decision)
@@ -2532,6 +2585,13 @@ class WitnessQuorumJournal:
                     "the quorum store refused the decision: "
                     f"{type(exc).__name__}"
                 ) from exc
+
+        # Publish a confirmation only after its durable write succeeded.
+        self._decisions[round_key] = decision
+        if decision.satisfied:
+            current = self._confirmed.get(anchor_key)
+            if current is None or decision.sequence > current.sequence:
+                self._confirmed[anchor_key] = decision
 
     def status(
         self,
@@ -2600,14 +2660,18 @@ class WitnessQuorumJournal:
             decision = self._decisions.get(round_key)
             confirmed = self._confirmed.get(key)
 
+            remote_refusal = self._remote_refusal(target)
             satisfied = bool(
                 key not in self._poisoned
+                and not remote_refusal
                 and decision is not None
                 and decision.satisfied
             )
 
             if key in self._poisoned:
                 reason: Optional[str] = "anchor_quorum_unverifiable"
+            elif remote_refusal:
+                reason = remote_refusal
             elif dissent or (decision and decision.reason == "anchor_quorum_split"):
                 reason = "anchor_quorum_split"
             elif policy is None:
@@ -2650,7 +2714,10 @@ class WitnessQuorumJournal:
 
         with self._lock:
             key = (resolved.value, anchor_id)
-            return None if key in self._poisoned else self._confirmed.get(key)
+            decision = self._confirmed.get(key)
+            if key in self._poisoned or (decision and self._remote_refusal(decision)):
+                return None
+            return decision
 
     def decisions(self) -> tuple[QuorumDecision, ...]:
         with self._lock:
@@ -2759,6 +2826,8 @@ class WitnessQuorumJournal:
             bindings = tuple(self._backend.load_bindings())
             receipts = tuple(self._backend.load_receipts())
             dissent = tuple(self._backend.load_dissent())
+            load_heads = getattr(self._backend, "load_remote_heads", None)
+            remote_heads = tuple(load_heads()) if load_heads is not None else ()
             decisions = tuple(self._backend.load_decisions())
             participation = tuple(self._backend.load_participation())
             evidence = tuple(self._backend.load_equivocation())
@@ -2823,6 +2892,13 @@ class WitnessQuorumJournal:
 
             if active:
                 self._active = self._policies.get(active)
+
+            for receipt in remote_heads:
+                key = (receipt.anchor_kind, receipt.anchor_id)
+                if self._trusted_head(receipt):
+                    self._remote_heads.setdefault(key, {})[receipt.witness_id] = receipt
+                else:
+                    self._poison(*key, "cannot verify a stored remote head")
 
             positions: dict[tuple[str, str, int], CheckpointPolicyBinding] = {}
             for binding in bindings:

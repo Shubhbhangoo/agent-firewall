@@ -160,6 +160,19 @@ class SQLiteQuorumStore:
                 )
                 self._connection.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS quorum_remote_heads (
+                        anchor_kind TEXT NOT NULL,
+                        anchor_id TEXT NOT NULL,
+                        sequence INTEGER NOT NULL,
+                        witness_id TEXT NOT NULL,
+                        receipt_id TEXT NOT NULL,
+                        payload TEXT NOT NULL,
+                        PRIMARY KEY (anchor_kind, anchor_id, witness_id)
+                    )
+                    """
+                )
+                self._connection.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS quorum_dissent (
                         anchor_kind TEXT NOT NULL,
                         anchor_id TEXT NOT NULL,
@@ -312,6 +325,32 @@ class SQLiteQuorumStore:
             ("anchor_kind", "anchor_id", "sequence", "witness_id",
              "receipt_id", "digest", "checkpoint_id", "policy_id"),
         )
+
+    def load_remote_heads(self) -> tuple[QuorumReceipt, ...]:
+        return self._load_rows(
+            "quorum_remote_heads",
+            "anchor_kind, anchor_id, sequence, witness_id, receipt_id, payload",
+            QuorumReceipt.from_dict,
+            ("anchor_kind", "anchor_id", "sequence", "witness_id", "receipt_id"),
+        )
+
+    def insert_remote_head(self, receipt: QuorumReceipt) -> None:
+        """Retain the highest signed position observed ahead of a local round."""
+        connection = self._require_connection()
+        with self._lock, connection:
+            connection.execute(
+                """
+                INSERT INTO quorum_remote_heads (
+                    anchor_kind, anchor_id, sequence, witness_id, receipt_id, payload
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (anchor_kind, anchor_id, witness_id) DO UPDATE SET
+                    sequence=excluded.sequence, receipt_id=excluded.receipt_id,
+                    payload=excluded.payload
+                WHERE excluded.sequence > quorum_remote_heads.sequence
+                """,
+                (*receipt.position, receipt.witness_id, receipt.receipt_id,
+                 json.dumps(receipt.to_dict(), sort_keys=True)),
+            )
 
     def load_dissent(self) -> tuple[QuorumReceipt, ...]:
         return self._load_rows(
