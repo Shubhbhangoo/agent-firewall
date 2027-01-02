@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.9.0] — Unreleased
+
+- Added `firewall.gateway` Universal Enforcement Gateway connecting HTTP, MCP,
+  OpenAI, Anthropic, and custom SDK integrations to a single 10-stage pipeline
+  spanning identity, capability verification, central subtractive policy
+  evaluation, canonical authorization, execution continuity leases, witness
+  quorum checks, side-effect receipt verification, and real-time audit events.
+- Added central YAML configuration (`firewall.gateway.config`) with
+  `standard`, `strict`, and `sandbox` isolation profiles, non-weakening
+  per-request overrides, and backwards compatibility with v1.7 `firewall.yaml`.
+- Added per-tenant security boundaries (`TenantRegistry`) with isolated
+  `FirewallSDK` instances, signing keys, agent allowlists, and tenant-scoped
+  SSE security event streaming (`SecurityEventStream`).
+- Added standalone stdlib gateway server (`build_gateway_server`) with
+  `/health`, `/ready`, `/v1/tenants`, `/v1/authorize`, `/v1/execute`,
+  `/v1/mcp`, `/v1/openai/tool-call`, `/v1/anthropic/tool-use`, `/v1/events`,
+  and `/v1/events/stream` (SSE).
+- Added CLI commands `firewall doctor`, `firewall gateway start|check-config|health`,
+  and `firewall dashboard`, and updated `firewall init` to generate the v3.9
+  demo configuration.
+- Added invariants #31–#33 (`TRANSPORT_ENFORCEMENT_EQUIVALENCE`,
+  `TENANT_ISOLATION_SOUNDNESS`, `EXECUTION_GATEWAY_INTEGRITY`), examples
+  (`examples/gateway_demo.py`, `examples/framework_integrations.py`), and
+  [v3.9 documentation](docs/v3.9-universal-enforcement-gateway.md).
+
 ## [3.8.0] — Unreleased
 
 - Added `firewall trust-epoch` for signed enrollment, witness key rotation,

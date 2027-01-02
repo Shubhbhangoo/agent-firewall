@@ -74,6 +74,11 @@ from firewall.invariants.runtime import (
     check_unknown_non_authorization,
     control_plane_snapshot,
 )
+from firewall.invariants.gateway import (
+    check_execution_gateway_integrity,
+    check_tenant_isolation_soundness,
+    check_transport_enforcement_equivalence,
+)
 from firewall.invariants.static import (
     check_authorization_uniqueness,
     check_control_plane_integrity,
@@ -110,6 +115,7 @@ __all__ = [
     "check_envelope_monotonicity",
     "check_execution_authority_continuity",
     "check_envelope_soundness",
+    "check_execution_gateway_integrity",
     "check_evidence_integrity",
     "check_exercised",
     "check_fail_closed",
@@ -120,6 +126,8 @@ __all__ = [
     "check_security_state_coherence",
     "check_side_effect_commit_integrity",
     "check_simulation_isolation",
+    "check_tenant_isolation_soundness",
+    "check_transport_enforcement_equivalence",
     "check_unknown_non_authorization",
     "control_plane_snapshot",
     "duplicate_provenance_vocabularies",

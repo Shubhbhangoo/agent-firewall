@@ -500,6 +500,7 @@ _NUMBER_WORDS = {
     26: "twenty-six",
     27: "twenty-seven",
     30: "thirty",
+    33: "thirty-three",
 }
 
 

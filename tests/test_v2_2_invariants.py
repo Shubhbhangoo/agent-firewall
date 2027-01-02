@@ -120,6 +120,11 @@ EXPECTED_INVARIANTS = frozenset(
         "TRUST_TRANSITION_SOUNDNESS",
         "RECOVERY_INTEGRITY",
         "HISTORICAL_TRUST_VERIFIABILITY",
+        # v3.9 -- universal enforcement gateway equivalence, tenant isolation,
+        # and execution continuity/quorum/profile integrity
+        "TRANSPORT_ENFORCEMENT_EQUIVALENCE",
+        "TENANT_ISOLATION_SOUNDNESS",
+        "EXECUTION_GATEWAY_INTEGRITY",
     }
 )
 

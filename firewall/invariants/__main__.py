@@ -3,7 +3,7 @@
 What this can and cannot establish is the whole point of the interface,
 so it is stated here rather than left to be discovered from an exit code.
 
-Seventeen of the thirty invariants are claims about live state: a
+Seventeen of the thirty-three invariants are claims about live state: a
 delegation edge, an attenuation, a revocation, an applied policy
 transformation, a simulation that ran, an authority envelope either side
 of a lineage edge, a recorded Aegis history, a recorded execution
@@ -23,7 +23,7 @@ one execution walked to a clean ``COMPLETED`` plus one revoked before
 it could finish, and one side effect walked through
 prepare -> attempt -> receipt -> verification -> attestation -> commit,
 one lineage anchored through a witness and confirmed by a quorum of
-witnesses -- and runs all thirty against it, so ``--exercise
+witnesses -- and runs all thirty-three against it, so ``--exercise
 --strict`` is a gate that can actually pass and therefore one worth
 failing. What it establishes is
 bounded: the invariants hold over a canonically exercised estate, not

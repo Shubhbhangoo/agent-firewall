@@ -1,4 +1,4 @@
-"""The thirty named security invariants, and the suite that runs them.
+"""The thirty-three named security invariants, and the suite that runs them.
 
 Each invariant is a claim about every execution of the platform, stated
 here in one sentence and checked by exactly one function. The registry
@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
-from firewall.invariants import runtime, static, trust_epochs
+from firewall.invariants import gateway as gateway_invariants, runtime, static, trust_epochs
 from firewall.invariants.model import (
     InvariantReport,
     InvariantResult,
@@ -702,6 +702,24 @@ INVARIANTS: tuple[Invariant, ...] = (
         needs_state=False,
     ),
     Invariant(
+        name="TRANSPORT_ENFORCEMENT_EQUIVALENCE",
+        statement="HTTP, MCP, OpenAI, Anthropic, and SDK transports route through EnforcementGateway and produce identical authorization verdicts.",
+        runner=_static(gateway_invariants.check_transport_enforcement_equivalence),
+        needs_state=False,
+    ),
+    Invariant(
+        name="TENANT_ISOLATION_SOUNDNESS",
+        statement="Tenants hold distinct SDK instances, keys, agent allowlists, revocation registries, and event streams with no cross-tenant leakage.",
+        runner=_static(gateway_invariants.check_tenant_isolation_soundness),
+        needs_state=False,
+    ),
+    Invariant(
+        name="EXECUTION_GATEWAY_INTEGRITY",
+        statement="EnforcementGateway enforces execution continuity leases, side-effect receipt verification, witness quorum checks, and isolation profile limits before and after handler execution.",
+        runner=_static(gateway_invariants.check_execution_gateway_integrity),
+        needs_state=False,
+    ),
+    Invariant(
         name="AUTHORITY_EPOCH_COVERAGE",
         statement=(
             "Every write that can widen authority opens an authority "
@@ -755,7 +773,7 @@ def check_all(
     *,
     policy_history: Optional[Sequence[Any]] = None,
 ) -> InvariantReport:
-    """Run all thirty invariants and return the report.
+    """Run all thirty-three invariants and return the report.
 
     Never raises for a failing invariant -- a violation is data, and a
     caller inspecting a report is the normal case. Use
@@ -782,7 +800,7 @@ def assert_all(
     *,
     policy_history: Optional[Sequence[Any]] = None,
 ) -> InvariantReport:
-    """Run all thirty invariants; raise unless every one ``HOLDS``.
+    """Run all thirty-three invariants; raise unless every one ``HOLDS``.
 
     Raises :class:`~firewall.invariants.model.InvariantViolation` on a
     violation *or* an unverifiable result. Accepting unverifiables here

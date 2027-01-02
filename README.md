@@ -5,12 +5,28 @@
 Agent Firewall is built around one security boundary: **authorization remains deterministic, explicit, and fail-closed**. Identity, provenance, monitoring, behavioral analysis, simulation, evidence, and response provide security context around that boundary, but they do not become an alternative path to authorization.
 
 ```bash
-python -m pip install .  # from the v3.8 checkout
+python -m pip install .  # from the v3.9 checkout
 ```
 
 Python 3.10, 3.11, 3.12 and 3.13. See [Installation](#installation) for upgrades and a development checkout.
 
 
+
+## Quick start with Universal Enforcement Gateway (v3.9)
+
+Protect your first agent across HTTP, MCP, OpenAI, Anthropic, and custom SDK
+calls in under five minutes using one local configuration:
+
+```bash
+firewall init
+firewall doctor
+firewall gateway start --demo
+firewall dashboard
+```
+
+See [docs/v3.9-universal-enforcement-gateway.md](docs/v3.9-universal-enforcement-gateway.md),
+[examples/gateway_demo.py](examples/gateway_demo.py), and
+[examples/framework_integrations.py](examples/framework_integrations.py).
 
 ## Try key rotation and recovery in v3.8
 
@@ -1238,7 +1254,7 @@ Verification distinguishes states including `verified`, `failed`, `unverifiable`
 Python 3.10, 3.11, 3.12 and 3.13 are supported.
 
 ```bash
-python -m pip install .  # from the v3.8 checkout
+python -m pip install .  # from the v3.9 checkout
 ```
 
 To upgrade from a previous version using this checkout, first review the

@@ -86,5 +86,5 @@ jobs:
       # can pass. Unverifiable is a failure here: an invariant the estate
       # stops reaching means the gate has quietly narrowed, and exit 2
       # says so.
-      - name: Gate all thirty invariants on an exercised estate
+      - name: Gate all thirty-three invariants on an exercised estate
         run: python -m firewall.invariants --exercise --strict

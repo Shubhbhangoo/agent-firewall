@@ -6,6 +6,7 @@ Security fixes are maintained on the current release branch. The active release 
 
 | Version | Supported |
 | --- | --- |
+| 3.9.x | In development |
 | 3.8.x | In development |
 | 3.7.x | In development |
 | 3.6.x | In development |
@@ -36,6 +37,19 @@ Please do not open a public GitHub issue for an undisclosed security vulnerabili
 Report security issues through the repository's private security reporting mechanism on GitHub. Include a clear description of the affected component, the security impact, reproduction steps or a minimal proof of concept, and the version or commit where the issue was observed.
 
 Please avoid including real credentials, production API keys, personal data, or other secrets in the report.
+
+## v3.9 Security Boundary
+
+- The Universal Enforcement Gateway (`firewall/gateway/`) never constructs
+  `AuthorizationResult` and never accesses private SDK control-plane state.
+  All decisions originate in `FirewallSDK.authorize`.
+- Each tenant receives an isolated `FirewallSDK` instance, signing keypair,
+  replay store, revocation registry, Aegis controller, and quorum journal.
+- Security event streams redact secret-bearing keys (`capability_token`,
+  `private_key`, `authorization`, etc.) before buffering, persisting, or
+  streaming over SSE.
+- The standalone HTTP gateway is intended for local or internal deployment
+  behind TLS termination and network authentication.
 
 ## v3.8 Security Boundary
 

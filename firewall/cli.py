@@ -27,8 +27,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser._firewall_subparsers = subparsers
     from firewall.cli_witness import register
     from firewall.cli_trust import register as register_trust
+    from firewall.cli_gateway import register as register_gateway
     register(subparsers)
     register_trust(subparsers)
+    register_gateway(subparsers)
 
     # ------------------------------------------------------------------
     # v1.7 configuration and inspection
@@ -400,13 +402,9 @@ def command_init(
         )
         return 1
 
-    content = """# Agent Firewall configuration
+    from firewall.gateway.config import render_demo_config
 
-trusted_issuers:
-  - trusted-issuer
-
-rules: []
-"""
+    content = render_demo_config()
 
     _write_text(
         target,
@@ -1193,6 +1191,10 @@ def main(
     )
 
     command = args.command
+
+    if command in ("doctor", "gateway", "dashboard"):
+        from firewall.cli_gateway import run as run_gateway
+        return run_gateway(args)
 
     if command == "trust-epoch":
         from firewall.cli_trust import run
