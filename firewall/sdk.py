@@ -10095,7 +10095,28 @@ class FirewallSDK:
                 reason="attempt_started",
             )
         except IllegalEffectTransitionError:
-            return self._refuse_effect_current(row, "effect_contended")
+            current = self._effect_row(record.lease_id)
+            if current is None:
+                return EffectResult.refused("effect_unknown")
+            if current.state is EffectState.ATTEMPT_STARTED:
+                return self._refuse_effect_current(
+                    current,
+                    "effect_already_attempted",
+                )
+            if current.state in (
+                EffectState.SUCCEEDED,
+                EffectState.FAILED,
+            ):
+                return self._refuse_effect_current(
+                    current,
+                    "effect_already_resolved",
+                )
+            if current.state is EffectState.UNKNOWN:
+                return self._refuse_effect_current(
+                    current,
+                    "effect_unresolved:unknown",
+                )
+            return self._refuse_effect_current(current, "effect_contended")
         except EffectJournalError as exc:
             return EffectResult.refused(
                 f"effect_store_error:{type(exc).__name__}"
@@ -10105,6 +10126,24 @@ class FirewallSDK:
             current = self._effect_row(record.lease_id)
             if current is None:
                 return EffectResult.refused("effect_unknown")
+            if current.state is EffectState.ATTEMPT_STARTED:
+                return self._refuse_effect_current(
+                    current,
+                    "effect_already_attempted",
+                )
+            if current.state in (
+                EffectState.SUCCEEDED,
+                EffectState.FAILED,
+            ):
+                return self._refuse_effect_current(
+                    current,
+                    "effect_already_resolved",
+                )
+            if current.state is EffectState.UNKNOWN:
+                return self._refuse_effect_current(
+                    current,
+                    "effect_unresolved:unknown",
+                )
             return self._refuse_effect_current(current, "effect_contended")
 
         self._record_effect_event(
