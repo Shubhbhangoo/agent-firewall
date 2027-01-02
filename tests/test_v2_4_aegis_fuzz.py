@@ -239,6 +239,30 @@ class AegisEstateMachine(RuleBasedStateMachine):
     def issue_a_root(self, ceiling):
         return self._issue_root(ceiling)
 
+    @rule(target=grants, ceiling=CEILINGS, amount=AMOUNTS)
+    def issue_and_authorize_a_root(self, ceiling, amount):
+        """Issue a fresh root and ask once within its ceiling.
+
+        ``authorize`` draws from ``grants``, where a grant is often already
+        narrowed, suspended, revoked, expired, or carrying refusal state
+        from an earlier over-ceiling request -- and ``observe_authorization``
+        only moves ``ISSUED -> ACTIVE`` or ``REVALIDATING -> ACTIVE``.
+        Without a path that asks on an untouched grant inside its own
+        ceiling, whether the run ever reaches ``ACTIVE`` or observes an
+        allow depends on the draw (and drifts across Hypothesis versions
+        even under ``derandomize=True``).
+
+        Still one-directional: the boundary check delegates to
+        :meth:`authorize` and never asserts that the request was allowed.
+        Returning the grant into ``grants`` also ensures later rules
+        exercise ``ACTIVE`` grants under narrowing, suspension, delegation,
+        expiry, and revocation.
+        """
+
+        fingerprint = self._issue_root(ceiling)
+        self.authorize(fingerprint, amount % (ceiling + 1))
+        return fingerprint
+
     @rule(targets=(grants, children), parent=grants, ceiling=CEILINGS)
     def delegate(self, parent, ceiling):
         """Mint a child that is narrower than its parent's own ceiling.
