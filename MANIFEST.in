@@ -1,3 +1,5 @@
 include examples/witness_demo.py
+include examples/trust_demo.py
+include docs/v3.8-trust-lifecycle.md
 include docs/v3.7-independent-witnesses.md
 include SECURITY.md CHANGELOG.md

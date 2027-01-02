@@ -5,12 +5,27 @@
 Agent Firewall is built around one security boundary: **authorization remains deterministic, explicit, and fail-closed**. Identity, provenance, monitoring, behavioral analysis, simulation, evidence, and response provide security context around that boundary, but they do not become an alternative path to authorization.
 
 ```bash
-python -m pip install .  # from the v3.7 checkout
+python -m pip install .  # from the v3.8 checkout
 ```
 
 Python 3.10, 3.11, 3.12 and 3.13. See [Installation](#installation) for upgrades and a development checkout.
 
 
+
+## Try key rotation and recovery in v3.8
+
+Run a local drill with three witness processes and disposable keys.
+Rotate a witness key, verify its old signature, lock down execution,
+revoke one witness and restore a ledger from an approved backup.
+The two remaining witnesses must sign again before work can resume.
+
+```shell
+python -m examples.trust_demo
+```
+
+The [v3.8 operator guide](docs/v3.8-trust-lifecycle.md) covers enrollment,
+offline administration, backup verification and recovery limits.
+Existing v3.7 deployments opt in by enrolling their public inventory.
 
 ## Try remote witnesses in v3.7
 
@@ -1185,7 +1200,7 @@ The architecture is designed around explicit security invariants.
 - **A single external witness is not a root of trust either.** A checkpoint is confirmed only when the configured threshold of *distinct* trusted witnesses authenticates the identical anchor state; one witness voting twice is one vote, and a witness that signs two different values is not counted at all — both statements are kept as evidence, and neither is chosen.
 - **Security failures default toward refusal rather than implicit trust.**
 
-These are implementation properties of the system, not a claim that any deployment is universally secure. Twenty-seven such properties are additionally stated once in `firewall.invariants` and checked by code rather than asserted in prose alone; see [`docs/v2.2-invariants.md`](docs/v2.2-invariants.md) for the invariants themselves, [`docs/v2.3-invariant-gate.md`](docs/v2.3-invariant-gate.md) for what a green gate run does and does not establish, [`docs/v2.4-aegis.md`](docs/v2.4-aegis.md) for the four the authority control plane adds, [`docs/v2.5-boundary.md`](docs/v2.5-boundary.md) for the sixteenth and for what each of them does **not** establish, and [`docs/v2.6-concurrency.md`](docs/v2.6-concurrency.md) for the seventeenth and the census it checks in both directions, [`docs/v2.8-side-effect-commit.md`](docs/v2.8-side-effect-commit.md) for the nineteenth and the side-effect boundary it pins, and [`docs/v2.9-effect-verification.md`](docs/v2.9-effect-verification.md) for the twentieth and the verified-claim boundary it pins, and [`docs/v3.0-security-state-integrity.md`](docs/v3.0-security-state-integrity.md) for the twenty-first and the state-coherence boundary it pins, and [`docs/v3.1-external-attestation.md`](docs/v3.1-external-attestation.md) for the twenty-second and the external-attestation boundary it pins, and [`docs/v3.2-temporal-integrity.md`](docs/v3.2-temporal-integrity.md) for the twenty-third and the temporal-context boundary it pins, and [`docs/v3.3-execution-lineage.md`](docs/v3.3-execution-lineage.md) for the twenty-fourth and the execution-lineage boundary it pins, and [`docs/v3.4-external-anchoring.md`](docs/v3.4-external-anchoring.md) for the twenty-fifth and the external-anchoring boundary it pins, and [`docs/v3.5-witness-quorum.md`](docs/v3.5-witness-quorum.md) for the twenty-sixth and the witness-quorum boundary it pins. The [v3.7 guide](docs/v3.7-independent-witnesses.md) covers the twenty-seventh check and its deployment limits.
+These are implementation properties of the system, not a claim that any deployment is universally secure. Thirty such properties are additionally stated once in `firewall.invariants` and checked by code rather than asserted in prose alone; see [`docs/v2.2-invariants.md`](docs/v2.2-invariants.md) for the invariants themselves, [`docs/v2.3-invariant-gate.md`](docs/v2.3-invariant-gate.md) for what a green gate run does and does not establish, [`docs/v2.4-aegis.md`](docs/v2.4-aegis.md) for the four the authority control plane adds, [`docs/v2.5-boundary.md`](docs/v2.5-boundary.md) for the sixteenth and for what each of them does **not** establish, and [`docs/v2.6-concurrency.md`](docs/v2.6-concurrency.md) for the seventeenth and the census it checks in both directions, [`docs/v2.8-side-effect-commit.md`](docs/v2.8-side-effect-commit.md) for the nineteenth and the side-effect boundary it pins, and [`docs/v2.9-effect-verification.md`](docs/v2.9-effect-verification.md) for the twentieth and the verified-claim boundary it pins, and [`docs/v3.0-security-state-integrity.md`](docs/v3.0-security-state-integrity.md) for the twenty-first and the state-coherence boundary it pins, and [`docs/v3.1-external-attestation.md`](docs/v3.1-external-attestation.md) for the twenty-second and the external-attestation boundary it pins, and [`docs/v3.2-temporal-integrity.md`](docs/v3.2-temporal-integrity.md) for the twenty-third and the temporal-context boundary it pins, and [`docs/v3.3-execution-lineage.md`](docs/v3.3-execution-lineage.md) for the twenty-fourth and the execution-lineage boundary it pins, and [`docs/v3.4-external-anchoring.md`](docs/v3.4-external-anchoring.md) for the twenty-fifth and the external-anchoring boundary it pins, and [`docs/v3.5-witness-quorum.md`](docs/v3.5-witness-quorum.md) for the twenty-sixth and the witness-quorum boundary it pins. The [v3.7 guide](docs/v3.7-independent-witnesses.md) covers the twenty-seventh check and its deployment limits.
 
 Where a property does **not** hold, it is stated rather than left to be inferred. A posture change is detected but does not by itself flip a verdict; `retire_key` is not containment for a stolen key, since a retired key's signatures keep verifying so that rotation does not invalidate capabilities in flight; an `amount_max` ceiling is per request, so two siblings each holding one can spend it twice unless a lineage budget is configured; and possession of a trusted signing key is authority, which no cryptography can undo. [`docs/v2.3-self-attack.md`](docs/v2.3-self-attack.md) records each of these against the test that pins it.
 
@@ -1223,7 +1238,7 @@ Verification distinguishes states including `verified`, `failed`, `unverifiable`
 Python 3.10, 3.11, 3.12 and 3.13 are supported.
 
 ```bash
-python -m pip install .  # from the v3.7 checkout
+python -m pip install .  # from the v3.8 checkout
 ```
 
 To upgrade from a previous version using this checkout, first review the
@@ -1298,7 +1313,7 @@ affirmatively — but the answer no longer overstates itself.
 
 v2.3 adds no new CLI subcommands. It adds one flag to the invariant
 checker: `python -m firewall.invariants --exercise --strict` builds the
-canonical estate so that all twenty-seven invariants can be reached, which makes
+canonical estate so that all thirty invariants can be reached, which makes
 `--strict` a gate that can pass and is therefore worth failing.
 
 v2.2 adds no new CLI subcommands. Its one new entry point is the invariant
@@ -1592,6 +1607,7 @@ See [`SECURITY.md`](SECURITY.md) for the project's security reporting policy.
 
 Detailed specifications are maintained in the repository:
 
+- [v3.8 trust lifecycle and recovery](docs/v3.8-trust-lifecycle.md)
 - [v3.7 independent witnesses and operations](docs/v3.7-independent-witnesses.md)
 - [v3.6 witness keys and restart verification](docs/v3.6-witness-keys.md)
 - `docs/v3.5-witness-quorum.md`

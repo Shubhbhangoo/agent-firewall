@@ -602,6 +602,7 @@ class FirewallSDK:
         quorum_witness_keys: Optional[Mapping[str, Any]] = None,
         quorum_store_path: Optional[str | Path] = None,
         require_witness_quorum: bool = False,
+        quorum_trust: Optional[Any] = None,
     ):
         # The authority epoch is created before anything else, including
         # argument validation, so that no code path can reach a store's
@@ -874,6 +875,22 @@ class FirewallSDK:
 
         if not isinstance(require_witness_quorum, bool):
             raise TypeError("require_witness_quorum must be a boolean")
+
+        self._managed_trust = None
+        if quorum_trust is not None:
+            from firewall.witness_protocol import Trust
+            if not isinstance(quorum_trust, Trust) or not require_lineage:
+                raise ValueError("quorum_trust requires a Trust and execution lineage")
+            if quorum_policy is not None or quorum_witness_keys is not None:
+                raise ValueError("quorum_trust already supplies the policy and keys")
+            quorum_trust.check_active()
+            quorum_policy = quorum_trust.policy
+            quorum_witness_keys = quorum_trust.keys
+            require_witness_quorum = True
+            if quorum_trust.control is not None:
+                self._managed_trust = quorum_trust
+        elif getattr(quorum_policy, "epoch_id", ""):
+            raise ValueError("a managed policy requires quorum_trust")
 
         if quorum_witness_keys is not None and (
             isinstance(quorum_witness_keys, (str, bytes))
@@ -1880,6 +1897,8 @@ class FirewallSDK:
                     quorum_store_file = f"{candidate}.quorum"
                     break
 
+        if quorum_store_file is not None and self._managed_trust is not None:
+            quorum_store_file = f"{quorum_store_file}.{quorum_policy.epoch_id}"
         if quorum_store_file is not None:
             self._quorum_store = SQLiteQuorumStore(
                 quorum_store_file,
@@ -1891,6 +1910,7 @@ class FirewallSDK:
             backend=self._quorum_store,
             witness_keys=quorum_witness_keys,
             policy=quorum_policy,
+            managed_trust=self._managed_trust,
         )
 
         # Whether a progression must rest on a quorum-confirmed checkpoint.
@@ -7672,6 +7692,16 @@ class FirewallSDK:
         except Exception as exc:  # noqa: BLE001 - unreadable anchor state
             return f"anchor_unverifiable:{type(exc).__name__}"
 
+    def _trust_refusal(self) -> Optional[str]:
+        """A pinned trust change stops live execution until the SDK is reopened."""
+        if self._managed_trust is not None:
+            from firewall.witness_protocol import WitnessError
+            try:
+                self._managed_trust.check_active()
+            except WitnessError as exc:
+                return str(exc)
+        return None
+
     def _quorum_gate(
         self,
         lineage: ExecutionLineage,
@@ -7719,6 +7749,10 @@ class FirewallSDK:
 
         if not self._require_witness_quorum:
             return None
+
+        refusal = self._trust_refusal()
+        if refusal:
+            return refusal
 
         head = lineage.head
 
@@ -9768,6 +9802,10 @@ class FirewallSDK:
         durable intent row for exactly this effect exists.
         """
 
+        refusal = self._trust_refusal()
+        if refusal:
+            return EffectResult.refused(refusal)
+
         if not isinstance(lease, ExecutionLease):
             return EffectResult.refused("invalid_lease")
 
@@ -9942,6 +9980,10 @@ class FirewallSDK:
         (carrying the row): the firewall will not authorise an unbounded
         number of real-world attempts because a caller retried.
         """
+
+        refusal = self._trust_refusal()
+        if refusal:
+            return EffectResult.refused(refusal)
 
         if not isinstance(lease, ExecutionLease):
             return EffectResult.refused("invalid_lease")
@@ -11558,6 +11600,10 @@ class FirewallSDK:
         claim came from. A clean ``COMPLETED`` is only ever written for a
         side effect whose completion the protocol actually established.
         """
+
+        refusal = self._trust_refusal()
+        if refusal:
+            return ExecutionLeaseOutcome.refused(refusal)
 
         if not isinstance(lease, ExecutionLease):
             return ExecutionLeaseOutcome.refused("invalid_lease")

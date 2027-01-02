@@ -1,6 +1,6 @@
 """Runtime (live-state) checks for the v2.2-v3.4 security invariants.
 
-Seventeen of the twenty-seven invariants are properties of a *running* system:
+Seventeen of the thirty invariants are properties of a *running* system:
 whether the delegation edges that actually exist narrow, whether a
 revocation actually propagated, whether the authorization path denies
 rather than raises on hostile input, whether a simulation left the
@@ -3394,7 +3394,7 @@ _EPOCH_NAME = "AUTHORITY_EPOCH_COVERAGE"
 #: *miss* rather than a wrong answer.
 #:
 #: This exists because every census re-derived the same per-module maps: one
-#: ``assert_all`` walks each module twenty-seven times, once per invariant, and
+#: ``assert_all`` walks each module thirty times, once per invariant, and
 #: the two owner maps below were the largest single share of that. They are
 #: functions of the tree and of nothing else -- not of any declaration a test
 #: may monkeypatch -- so caching them cannot change an answer. Contrast the

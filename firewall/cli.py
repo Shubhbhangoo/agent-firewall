@@ -26,7 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     # without re-creating the (single) subparsers action.
     parser._firewall_subparsers = subparsers
     from firewall.cli_witness import register
+    from firewall.cli_trust import register as register_trust
     register(subparsers)
+    register_trust(subparsers)
 
     # ------------------------------------------------------------------
     # v1.7 configuration and inspection
@@ -1191,6 +1193,10 @@ def main(
     )
 
     command = args.command
+
+    if command == "trust-epoch":
+        from firewall.cli_trust import run
+        return run(args)
 
     if command in ("witness", "quorum"):
         from firewall.cli_witness import run

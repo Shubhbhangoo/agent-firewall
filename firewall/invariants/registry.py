@@ -1,4 +1,4 @@
-"""The twenty-seven named security invariants, and the suite that runs them.
+"""The thirty named security invariants, and the suite that runs them.
 
 Each invariant is a claim about every execution of the platform, stated
 here in one sentence and checked by exactly one function. The registry
@@ -18,7 +18,7 @@ Two properties of the suite matter as much as the individual checks.
 
 **Unverifiable is not passing.** :attr:`InvariantReport.holds` is false
 whenever any invariant is ``UNVERIFIABLE``, and :func:`assert_all`
-raises on it. Seventeen of the twenty-seven need state to examine --
+raises on it. Seventeen of the thirty need state to examine --
 delegation edges, an attenuation, a revocation, a policy transformation,
 a simulation, an authority envelope either side of a lineage edge, a
 recorded Aegis history, recorded executions, a recorded execution lineage,
@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence
 
-from firewall.invariants import runtime, static
+from firewall.invariants import runtime, static, trust_epochs
 from firewall.invariants.model import (
     InvariantReport,
     InvariantResult,
@@ -340,7 +340,7 @@ def _epoch_coverage(
     return runtime.check_authority_epoch_coverage(sdk)
 
 
-#: The twenty-seven invariants, in the order they are reported.
+#: The thirty invariants, in the order they are reported.
 #:
 #: Ordered structural-first: the three source-level invariants describe
 #: the shape of the code and hold or fail regardless of what the SDK has
@@ -684,6 +684,24 @@ INVARIANTS: tuple[Invariant, ...] = (
         needs_state=False,
     ),
     Invariant(
+        name="TRUST_TRANSITION_SOUNDNESS",
+        statement="Signed trust epochs exclude retired keys and distinguish rotated policies.",
+        runner=_static(trust_epochs.transitions),
+        needs_state=False,
+    ),
+    Invariant(
+        name="RECOVERY_INTEGRITY",
+        statement="Only approved snapshots can recover a locked trust domain without rewinding checkpoints.",
+        runner=_static(trust_epochs.recovery),
+        needs_state=False,
+    ),
+    Invariant(
+        name="HISTORICAL_TRUST_VERIFIABILITY",
+        statement="Historical signatures verify under the original trust epoch and cannot vote in the current one.",
+        runner=_static(trust_epochs.historical),
+        needs_state=False,
+    ),
+    Invariant(
         name="AUTHORITY_EPOCH_COVERAGE",
         statement=(
             "Every write that can widen authority opens an authority "
@@ -737,14 +755,14 @@ def check_all(
     *,
     policy_history: Optional[Sequence[Any]] = None,
 ) -> InvariantReport:
-    """Run all twenty-seven invariants and return the report.
+    """Run all thirty invariants and return the report.
 
     Never raises for a failing invariant -- a violation is data, and a
     caller inspecting a report is the normal case. Use
     :func:`assert_all` to turn failures into an exception.
 
-    ``sdk`` is optional so the three structural invariants and the five
-    self-contained probes can be run against a source checkout with no
+    ``sdk`` is optional so structural checks and self-contained probes
+    can be run against a source checkout with no
     running system, but the state-dependent invariants will then
     report ``UNVERIFIABLE`` and :attr:`InvariantReport.holds` will be
     false. That is the intended behaviour: a report cannot claim the
@@ -764,7 +782,7 @@ def assert_all(
     *,
     policy_history: Optional[Sequence[Any]] = None,
 ) -> InvariantReport:
-    """Run all twenty-seven invariants; raise unless every one ``HOLDS``.
+    """Run all thirty invariants; raise unless every one ``HOLDS``.
 
     Raises :class:`~firewall.invariants.model.InvariantViolation` on a
     violation *or* an unverifiable result. Accepting unverifiables here

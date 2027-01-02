@@ -6,6 +6,7 @@ Security fixes are maintained on the current release branch. The active release 
 
 | Version | Supported |
 | --- | --- |
+| 3.8.x | In development |
 | 3.7.x | In development |
 | 3.6.x | In development |
 | 3.5.x | Yes |
@@ -35,6 +36,21 @@ Please do not open a public GitHub issue for an undisclosed security vulnerabili
 Report security issues through the repository's private security reporting mechanism on GitHub. Include a clear description of the affected component, the security impact, reproduction steps or a minimal proof of concept, and the version or commit where the issue was observed.
 
 Please avoid including real credentials, production API keys, personal data, or other secrets in the report.
+
+## v3.8 Security Boundary
+
+Managed witness deployments trust one offline administration key and a
+separately protected pin on each host. Operators must verify and distribute
+each new head. An isolated host with an old pin can continue using old
+trust. Replacing both the pin and the signed history can roll a host back.
+Lockdown affects managed progression as each host receives the pin.
+It cannot undo a completed action or interrupt an external call in flight.
+
+Recovery checks signed witness snapshots against an approved checkpoint.
+It cannot detect work absent from every supplied snapshot or establish
+that a compromised signer exported its entire ledger. Keep independent
+records of the latest positions and digests. The operator must reconcile
+these before approving recovery. See the [recovery guide](docs/v3.8-trust-lifecycle.md).
 
 ## v3.7 Security Boundary
 

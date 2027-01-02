@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.8.0] — Unreleased
+
+- Added `firewall trust-epoch` for signed enrollment, witness key rotation,
+  permanent revocation, threshold changes, lockdown and recovery.
+- Added `FirewallSDK(quorum_trust=...)` with a separate quorum journal for
+  each epoch. Historical receipts remain available for audit. Each new
+  epoch requires fresh votes.
+- Added witness-signed ledger exports, administrator-approved recovery
+  checkpoints, cross-witness conflict checks and restore to a new database.
+- Added three invariant checks and a [three-process recovery drill](docs/v3.8-trust-lifecycle.md).
+
 ## [3.7.0] — Unreleased
 
 - Added a standalone witness service with mutual TLS, pinned checkpoint

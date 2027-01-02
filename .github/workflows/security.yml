@@ -82,9 +82,9 @@ jobs:
       # verification -> attestation -> commit, with a registered external
       # issuer's signed statement, and one lineage anchored through a
       # witness and confirmed by a quorum of witnesses), so all
-      # twenty-seven invariants have the state they are about and --strict
+      # thirty invariants have the state they are about and --strict
       # can pass. Unverifiable is a failure here: an invariant the estate
       # stops reaching means the gate has quietly narrowed, and exit 2
       # says so.
-      - name: Gate all twenty-seven invariants on an exercised estate
+      - name: Gate all thirty invariants on an exercised estate
         run: python -m firewall.invariants --exercise --strict

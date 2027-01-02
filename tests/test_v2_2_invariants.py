@@ -35,7 +35,7 @@ from firewall.invariants import (
 from firewall.invariants.__main__ import main as invariants_main
 from firewall.sdk import FirewallSDK
 
-#: The twenty-seven names, spelled out rather than derived from ``INVARIANTS``.
+#: The thirty names, spelled out rather than derived from ``INVARIANTS``.
 #:
 #: Deriving them would make the completeness test tautological: deleting
 #: an invariant would delete its expectation too and the suite would stay
@@ -117,6 +117,9 @@ EXPECTED_INVARIANTS = frozenset(
         # references quorum state at all
         "WITNESS_QUORUM_SOUNDNESS",
         "WITNESS_INDEPENDENCE_SOUNDNESS",
+        "TRUST_TRANSITION_SOUNDNESS",
+        "RECOVERY_INTEGRITY",
+        "HISTORICAL_TRUST_VERIFIABILITY",
     }
 )
 

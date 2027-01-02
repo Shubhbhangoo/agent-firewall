@@ -302,6 +302,7 @@ class WitnessPolicy:
     witness_ids: tuple[str, ...]
     policy_id: str = ""
     created_at: float = 0.0
+    epoch_id: str = ""
 
     # ------------------------------------------------------------------
     # Identity
@@ -314,6 +315,7 @@ class WitnessPolicy:
         witness_ids: Any,
         *,
         created_at: Optional[float] = None,
+        epoch_id: str = "",
     ) -> "WitnessPolicy":
         """Build a policy whose id is the digest of its own content."""
 
@@ -332,22 +334,28 @@ class WitnessPolicy:
             )
 
         stamp = 0.0 if created_at is None else float(created_at)
+        if not isinstance(epoch_id, str) or (epoch_id and (
+            len(epoch_id) != 64 or any(c not in "0123456789abcdef" for c in epoch_id)
+        )):
+            raise QuorumPolicyError("invalid trust epoch")
 
         return cls(
             threshold=int(threshold),
             witness_ids=ids,
-            policy_id=cls._derive_id(int(threshold), ids),
+            policy_id=cls._derive_id(int(threshold), ids, epoch_id),
             created_at=stamp,
+            epoch_id=epoch_id,
         )
 
     @staticmethod
-    def _derive_id(threshold: int, witness_ids: tuple[str, ...]) -> str:
+    def _derive_id(threshold: int, witness_ids: tuple[str, ...], epoch_id: str = "") -> str:
         return hashlib.sha256(
             _canonical_bytes(
                 {
                     "domain": QUORUM_DOMAIN,
                     "threshold": int(threshold),
                     "witness_ids": list(witness_ids),
+                    **({"epoch_id": epoch_id} if epoch_id else {}),
                 }
             )
         ).hexdigest()
@@ -355,7 +363,7 @@ class WitnessPolicy:
     def rederived_id(self) -> str:
         """The id this policy's own fields describe."""
 
-        return self._derive_id(self.threshold, self.witness_ids)
+        return self._derive_id(self.threshold, self.witness_ids, self.epoch_id)
 
     def rederives(self) -> bool:
         return self.policy_id == self.rederived_id()
@@ -377,6 +385,7 @@ class WitnessPolicy:
             "threshold": int(self.threshold),
             "witness_ids": list(self.witness_ids),
             "created_at": float(self.created_at),
+            **({"epoch_id": self.epoch_id} if self.epoch_id else {}),
         }
 
     @classmethod
@@ -400,6 +409,7 @@ class WitnessPolicy:
             threshold,
             payload.get("witness_ids"),
             created_at=float(created_at),
+            epoch_id=payload.get("epoch_id", ""),
         )
 
         declared = payload.get("policy_id", "")
@@ -1280,6 +1290,7 @@ class WitnessQuorumJournal:
         backend: Any = None,
         witness_keys: Optional[Mapping[str, Ed25519PublicKey]] = None,
         policy: Optional[WitnessPolicy] = None,
+        managed_trust: Any = None,
     ):
         self._clock = clock if clock is not None else time.time
         self._backend = backend
@@ -1287,6 +1298,7 @@ class WitnessQuorumJournal:
         self._lock = RLock()
         self._witness_keys: dict[str, Ed25519PublicKey] = {}
         self._key_owners: dict[bytes, str] = {}
+        self._managed_trust = managed_trust
 
         if witness_keys:
             for witness_id, public_key in witness_keys.items():
@@ -1353,6 +1365,10 @@ class WitnessQuorumJournal:
             )
 
         raw = public_key.public_bytes_raw()
+        if self._managed_trust is not None:
+            pinned = self._managed_trust.keys.get(witness_id)
+            if pinned is None or pinned.public_bytes_raw() != raw:
+                raise QuorumKeyConflictError("key is outside the signed inventory")
         with self._lock:
             owner = self._key_owners.get(raw)
             if owner == witness_id:
@@ -1402,6 +1418,10 @@ class WitnessQuorumJournal:
         """
 
         resolved = self._coerce_policy(policy)
+        if resolved.epoch_id and self._managed_trust is None:
+            raise QuorumPolicyError("a managed policy requires pinned trust")
+        if self._managed_trust is not None and resolved != self._managed_trust.policy:
+            raise QuorumPolicyError("policy is outside the signed epoch")
 
         with self._lock:
             existing = self._policies.get(resolved.policy_id)
@@ -1487,6 +1507,8 @@ class WitnessQuorumJournal:
             return policy
 
     def _activate_locked(self, policy: WitnessPolicy) -> None:
+        if self._managed_trust is not None and policy != self._managed_trust.policy:
+            raise QuorumPolicyError("policy is outside the signed epoch")
         current = self._active
 
         if current is not None and current.policy_id != policy.policy_id:
@@ -1675,6 +1697,11 @@ class WitnessQuorumJournal:
 
         with self._lock:
             policy = self._resolve_policy(policy_id)
+            if self._managed_trust is not None:
+                self._managed_trust.check_active()
+                self._managed_trust.checkpoint(checkpoint.to_dict())
+                if policy != self._managed_trust.policy:
+                    raise QuorumPolicyError("policy is outside the signed epoch")
 
             self._refuse_if_poisoned(checkpoint.kind, checkpoint.anchor_id)
 
@@ -1874,6 +1901,10 @@ class WitnessQuorumJournal:
             policy = self._active
 
             # 1. Structural integrity.
+            if self._managed_trust is not None:
+                self._managed_trust.check_active()
+                if receipt.policy_id != self._managed_trust.policy.policy_id:
+                    raise QuorumPolicyError("receipt is outside the active trust epoch")
             if not receipt.rederives():
                 self._record(
                     "witness_invalid_signature",
@@ -2400,6 +2431,8 @@ class WitnessQuorumJournal:
             key = (resolved.value, anchor_id)
             target = self._targets.get(key)
 
+            if self._managed_trust is not None:
+                self._managed_trust.check_active()
             if expected_checkpoint_id is not None and (
                 target is None or expected_checkpoint_id != target.checkpoint_id
             ):
@@ -2714,6 +2747,8 @@ class WitnessQuorumJournal:
 
         with self._lock:
             key = (resolved.value, anchor_id)
+            if self._managed_trust is not None:
+                self._managed_trust.check_active()
             decision = self._confirmed.get(key)
             if key in self._poisoned or (decision and self._remote_refusal(decision)):
                 return None
@@ -2870,6 +2905,12 @@ class WitnessQuorumJournal:
             for policy in policies:
                 if not isinstance(policy, WitnessPolicy):
                     continue
+
+                if self._managed_trust is not None:
+                    if policy != self._managed_trust.policy:
+                        raise QuorumPolicyError("journal is outside the signed epoch")
+                elif policy.epoch_id:
+                    raise QuorumPolicyError("a managed journal requires pinned trust")
 
                 if policy.rederives():
                     self._policies[policy.policy_id] = policy

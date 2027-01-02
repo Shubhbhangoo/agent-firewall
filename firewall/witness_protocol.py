@@ -11,7 +11,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
+
+if TYPE_CHECKING:
+    from firewall.trust_history import ActiveTrust
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -107,6 +110,7 @@ class Trust:
     issuer_id: str
     issuer_key: Ed25519PublicKey
     keys: Mapping[str, Ed25519PublicKey]
+    control: ActiveTrust | None = None
 
     def __post_init__(self) -> None:
         keys = dict(self.keys)
@@ -114,7 +118,9 @@ class Trust:
             not isinstance(self.issuer_id, str)
             or not self.issuer_id.strip()
             or not 2 <= self.policy.threshold <= len(keys) <= MAX_WITNESSES
-            or WitnessPolicy.derive(self.policy.threshold, list(keys)).policy_id
+            or WitnessPolicy.derive(
+                self.policy.threshold, list(keys), epoch_id=self.policy.epoch_id
+            ).policy_id
             != self.policy.policy_id
             or tuple(sorted(keys)) != self.policy.witness_ids
         ):
@@ -129,6 +135,10 @@ class Trust:
     @classmethod
     def load(cls, path: Path) -> Trust:
         data = decode(path.read_bytes())
+        if "history" in data:
+            from firewall.trust_history import ActiveTrust
+
+            return ActiveTrust.open(path).trust()
         fields(data, "threshold", "issuer_id", "issuer_key", "witnesses")
 
         def public(name: str) -> Ed25519PublicKey:
@@ -152,6 +162,12 @@ class Trust:
             "keys": {w: fingerprint(k) for w, k in self.keys.items()},
         }
 
+    def check_active(self) -> None:
+        if self.control is not None:
+            self.control.check(self)
+        elif self.policy.epoch_id:
+            raise WitnessError("trust_epoch_unpinned")
+
     def checkpoint(self, raw: dict) -> AnchorCheckpoint:
         try:
             cp = AnchorCheckpoint.from_dict(raw)
@@ -166,6 +182,10 @@ class Trust:
                 raise WitnessError("invalid_checkpoint")
         except (AnchorError, ValueError, OverflowError, TypeError) as exc:
             raise WitnessError("invalid_checkpoint") from exc
+        if self.control is not None:
+            self.control.check_position(
+                cp.kind.value, cp.anchor_id, cp.sequence, cp.checkpoint_id
+            )
         return cp
 
     def verify(self, name: str, vote: QuorumReceipt) -> None:

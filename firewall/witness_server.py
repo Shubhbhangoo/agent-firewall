@@ -47,6 +47,9 @@ class WitnessLedger:
             raise WitnessError("wrong_signing_key")
         self.name = name
         self.trust = trust
+        trust.check_active()
+        if initialize and trust.control and trust.control.history.tip.number != 1:
+            raise WitnessError("existing_ledger_required")
         self.signer = InProcessQuorumWitness(witness_id=name, private_key=key)
         self._lock = threading.RLock()
         self._identity = encode(
@@ -75,12 +78,37 @@ class WitnessLedger:
                         PRIMARY KEY(kind, anchor, seq))""")
             if self._db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise WitnessError("corrupt_ledger")
+            if trust.control:
+                self._open_managed()
             self._check_identity()
             for row in self._db.execute("SELECT * FROM history"):
                 self._verify_row(row)
         except Exception:
             self.close()
             raise
+
+    def _open_managed(self) -> None:
+        from firewall.witness_recovery import (
+            snapshot,
+            source_epoch,
+            verify_recovery,
+            verify_snapshot,
+        )
+
+        history = self.trust.control.history
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            data = snapshot(self._db)
+            if verify_snapshot(history, data) != self.name:
+                raise WitnessError("ledger_identity_mismatch")
+            number = source_epoch(history, data["identity"])
+            recovery = history.tip.recovery
+            if recovery and number < recovery["number"]:
+                verify_recovery(history, data)
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS archive AS SELECT * FROM history WHERE 0"
+            )
+            self._db.execute("UPDATE identity SET config=?", (self._identity,))
 
     def close(self) -> None:
         with self._lock:
@@ -93,6 +121,10 @@ class WitnessLedger:
             raise WitnessError("ledger_identity_mismatch")
 
     def _verify_row(self, row: tuple) -> QuorumReceipt:
+        if self.trust.control:
+            from firewall.witness_recovery import verify_row
+
+            return verify_row(self.trust.control.history, self.name, row)
         kind, anchor, seq, raw_cp, raw_vote = row
         cp = self.trust.checkpoint(decode(raw_cp))
         vote = QuorumReceipt.from_dict(decode(raw_vote))
@@ -124,21 +156,33 @@ class WitnessLedger:
         # Serialize the comparison and the durable write across processes too.
         with self._lock, self._db:
             self._db.execute("BEGIN IMMEDIATE")
+            self.trust.check_active()
             self._check_identity()
             last = self._latest(cp.kind.value, cp.anchor_id)
             if last and last.sequence >= cp.sequence:
-                # Return signed evidence of disagreement. Never sign the proposed fork.
-                return {"receipt": last.to_dict()}
+                if last.policy_id == self.trust.policy.policy_id:
+                    return {"receipt": last.to_dict()}
+                if last.sequence > cp.sequence:
+                    raise WitnessError("anchor_rewind")
+                if last.checkpoint_id != cp.checkpoint_id:
+                    raise WitnessError("anchor_quorum_split")
+                # Re-witnessing an identical position needs a fresh signature.
+                self._db.execute(
+                    "INSERT INTO archive SELECT * FROM history WHERE kind=? AND anchor=? AND seq=?",
+                    last.position,
+                )
             vote = self.signer.sign(request)
             self.trust.verify(self.name, vote)
             self._db.execute(
-                "INSERT INTO history VALUES (?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO history VALUES (?, ?, ?, ?, ?)",
                 (*vote.position, encode(raw), encode(vote.to_dict())),
             )
+            self.trust.check_active()
         # The context manager committed before this reply became observable.
         return {"receipt": vote.to_dict()}
 
     def handle(self, msg: dict) -> dict:
+        self.trust.check_active()
         fields(msg, "protocol", "witness", "trust", "operation", "body")
         if (
             msg["protocol"] != PROTOCOL

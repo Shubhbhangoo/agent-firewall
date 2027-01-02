@@ -155,6 +155,11 @@ class WitnessPool:
                 "position_unknown",
                 "invalid_checkpoint",
                 "ledger_unavailable",
+                "trust_epoch_changed",
+                "trust_pin_unavailable",
+                "trust_lockdown",
+                "anchor_rewind",
+                "anchor_quorum_split",
             ):
                 raise WitnessError(reply["error"])
             raise WitnessError("witness_refused")
@@ -163,11 +168,18 @@ class WitnessPool:
             raise WitnessError("invalid_reply")
         return reply["result"]
 
-    def _receipt(self, name: str, data: dict) -> QuorumReceipt:
+    def _receipt(
+        self, name: str, data: dict, *, historical: bool = False
+    ) -> QuorumReceipt:
         fields(data, "receipt")
         try:
             vote = QuorumReceipt.from_dict(data["receipt"])
-            self.trust.verify(name, vote)
+            if historical and self.trust.control:
+                if vote.witness_id != name:
+                    raise WitnessError("invalid_witness_receipt")
+                self.trust.control.history.historical(vote)
+            else:
+                self.trust.verify(name, vote)
         except (QuorumError, TypeError, ValueError, OverflowError) as exc:
             raise WitnessError("invalid_witness_receipt") from exc
         return vote
@@ -191,7 +203,9 @@ class WitnessPool:
     ) -> QuorumReceipt:
         body = {"kind": kind, "anchor": anchor, "sequence": sequence}
         vote = self._receipt(
-            name, self._request(name, "inspect", body, time.monotonic() + self.timeout)
+            name,
+            self._request(name, "inspect", body, time.monotonic() + self.timeout),
+            historical=True,
         )
         if (
             (vote.anchor_kind, vote.anchor_id) != (kind, anchor)
@@ -235,11 +249,7 @@ class WitnessPool:
         """Query existing heads into an isolated journal without publishing anything."""
         from firewall.sdk import FirewallSDK
 
-        sdk = FirewallSDK(
-            quorum_policy=self.trust.policy,
-            quorum_witness_keys=self.trust.keys,
-            require_witness_quorum=True,
-        )
+        sdk = FirewallSDK(quorum_trust=self.trust)
         try:
             return self._collect(sdk, checkpoint, publish=False)
         finally:
@@ -248,6 +258,7 @@ class WitnessPool:
     def _collect(
         self, sdk: FirewallSDK, checkpoint: AnchorCheckpoint, *, publish: bool
     ) -> Collection:
+        self.trust.check_active()
         if not sdk.require_witness_quorum:
             raise WitnessError("quorum_gate_disabled")
         policy = sdk.quorum_active_policy()
@@ -281,6 +292,16 @@ class WitnessPool:
             return vote
 
         votes, errors = self._round(query)
+        self.trust.check_active()
+        for reason in (
+            "trust_lockdown",
+            "trust_epoch_changed",
+            "trust_pin_unavailable",
+            "anchor_rewind",
+            "anchor_quorum_split",
+        ):
+            if reason in errors.values():
+                raise WitnessError(reason)
         if sdk.quorum_journal.target(cp.kind, cp.anchor_id) != binding:
             raise WitnessError("round_superseded")
         for name, vote in votes.items():
