@@ -517,6 +517,21 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        v40_routes = {
+            "/api/v40/overview": self.console.v40_overview,
+            "/api/v40/agents": self.console.v40_agents,
+            "/api/v40/policies": self.console.v40_policies,
+            "/api/v40/executions": self.console.v40_executions,
+            "/api/v40/witnesses": self.console.v40_witnesses,
+            "/api/v40/incidents": self.console.v40_incidents,
+            "/api/v40/evidence": self.console.v40_evidence,
+            "/api/v40/evidence/export": self.console.v40_evidence_export,
+            "/api/v40/infrastructure": self.console.v40_infrastructure,
+        }
+        if path in v40_routes:
+            self._send_json(v40_routes[path]())
+            return
+
         if path == "/api/control/state":
             if not self.control_enabled:
                 self._send_error_json(
@@ -577,6 +592,13 @@ class ConsoleRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._body_read = False
         path = urlparse(self.path).path
+
+        if path == "/api/v40/policies/validate":
+            payload = self._read_json_body()
+            if payload is None:
+                return
+            self._send_json(self.console.v40_validate_policy(payload))
+            return
 
         if path == "/api/v20/passport":
             payload = self._read_json_body()

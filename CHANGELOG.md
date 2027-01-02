@@ -1,5 +1,35 @@
 # Changelog
 
+## [4.0.0] — Unreleased
+
+- Added **8-section operational security dashboard** (`firewall/ui/v40.py`,
+  `v40.css`, `v40.js`): Overview, Agents, Policies (with dry-run YAML
+  validation), Executions, Witnesses, Incidents, Evidence (with JSON export),
+  and Infrastructure.
+- Added **`firewall.ops`** production operations package:
+  - SQLite & PostgreSQL storage backends with checksum-verified schema
+    migrations (`MigrationRunner`, `DurableEventStore`).
+  - Secret manager integration (`EnvSecretProvider`, `FileSecretProvider`,
+    `VaultSecretProvider`, `SecretResolver`, redacted `SecretValue`).
+  - Deterministic Ed25519-signed backup and restore (`create_backup`,
+    `verify_backup`, `restore_backup`).
+  - Prometheus `/metrics` exposition (`PrometheusMetricsRegistry`) and
+    OpenTelemetry tracing bridge (`TelemetryBridge`) wired into
+    `EnforcementGateway`.
+  - Release engineering (`generate_sbom` CycloneDX 1.5, `sign_artifact`,
+    `verify_artifact_signature`, reproducible manifests, `scan_dependencies`).
+- Added CLI commands: `firewall migrate`, `firewall backup create|verify|restore`,
+  `firewall sbom`, `firewall release sign|verify|scan-deps`, and
+  `firewall benchmark`.
+- Added production deployment assets: hardened multi-stage `Dockerfile`,
+  `docker-compose.yml` (gateway, dashboard, PostgreSQL, Prometheus),
+  `deploy/prometheus.yml`, `deploy/k8s/*.yaml`, and
+  `.github/workflows/release-security.yml`.
+- Added interactive documentation website (`site/`), redesigned `README.md`,
+  `examples/production_platform_demo.py`, and full v4.0 docs (quickstart,
+  deployment guide, threat model, internal security review, research paper,
+  measured benchmarks, and v3.x migration guide).
+
 ## [3.9.0] — Unreleased
 
 - Added `firewall.gateway` Universal Enforcement Gateway connecting HTTP, MCP,

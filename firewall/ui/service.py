@@ -107,6 +107,9 @@ class Console:
         # v2.1: the autonomous-defense projection.
         self._v21 = None
 
+        # v4.0: operational platform dashboard projection.
+        self._v40 = None
+
     # ------------------------------------------------------------------
     # Mode
     # ------------------------------------------------------------------
@@ -706,3 +709,44 @@ class Console:
                 pass
 
         return record
+
+    # ------------------------------------------------------------------
+    # v4.0 operational platform dashboard projections
+    # ------------------------------------------------------------------
+
+    def _platform_v40(self):
+        if self._v40 is None:
+            from firewall.ui.v40 import PlatformDashboardV40
+
+            self._v40 = PlatformDashboardV40(sdk=self._attached)
+        return self._v40
+
+    def v40_overview(self) -> dict[str, Any]:
+        return self._platform_v40().overview()
+
+    def v40_agents(self) -> dict[str, Any]:
+        return self._platform_v40().agents()
+
+    def v40_policies(self) -> dict[str, Any]:
+        return self._platform_v40().policies()
+
+    def v40_executions(self) -> dict[str, Any]:
+        return self._platform_v40().executions()
+
+    def v40_witnesses(self) -> dict[str, Any]:
+        return self._platform_v40().witnesses()
+
+    def v40_incidents(self) -> dict[str, Any]:
+        return self._platform_v40().incidents()
+
+    def v40_evidence(self) -> dict[str, Any]:
+        return self._platform_v40().evidence()
+
+    def v40_evidence_export(self) -> dict[str, Any]:
+        return self._platform_v40().evidence_export()
+
+    def v40_infrastructure(self) -> dict[str, Any]:
+        return self._platform_v40().infrastructure()
+
+    def v40_validate_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._platform_v40().validate_policy(payload)

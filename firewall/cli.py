@@ -28,9 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
     from firewall.cli_witness import register
     from firewall.cli_trust import register as register_trust
     from firewall.cli_gateway import register as register_gateway
+    from firewall.cli_ops import register as register_ops
     register(subparsers)
     register_trust(subparsers)
     register_gateway(subparsers)
+    register_ops(subparsers)
 
     # ------------------------------------------------------------------
     # v1.7 configuration and inspection
@@ -1191,6 +1193,10 @@ def main(
     )
 
     command = args.command
+
+    if command in ("migrate", "backup", "sbom", "release", "benchmark"):
+        from firewall.cli_ops import run as run_ops
+        return run_ops(args)
 
     if command in ("doctor", "gateway", "dashboard"):
         from firewall.cli_gateway import run as run_gateway

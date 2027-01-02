@@ -85,6 +85,16 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "invalid Content-Length"}, HTTPStatus.BAD_REQUEST)
             return None
         if length > MAX_BODY_BYTES:
+            # Drain bounded bytes so Windows/keep-alive clients read the 413
+            # status instead of hitting a TCP connection reset.
+            remaining = min(length, 1024 * 1024)
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            if length > 1024 * 1024:
+                self.close_connection = True
             self._send_json({"error": "request body too large"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
             return None
         raw = self.rfile.read(length) if length else b"{}"
@@ -109,6 +119,17 @@ class GatewayRequestHandler(BaseHTTPRequestHandler):
                 report.to_dict(),
                 HTTPStatus.OK if report.ok else HTTPStatus.SERVICE_UNAVAILABLE,
             )
+            return
+
+        if path == "/metrics":
+            body = self.gateway.metrics.render_prometheus().encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self._send_security_headers()
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
             return
 
         if path == "/v1/tenants":

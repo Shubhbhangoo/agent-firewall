@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/assets/soc.css" />
 <link rel="stylesheet" href="/assets/v20.css" />
 <link rel="stylesheet" href="/assets/v21.css" />
+<link rel="stylesheet" href="/assets/v40.css" />
 </head>
 <body>
 
@@ -766,6 +767,27 @@
       </div>
     </section>
 
+    <!-- ---------- v4.0 OPERATIONAL SECURITY PLATFORM ---------- -->
+    <section class="panel" aria-labelledby="v40-h">
+      <div class="panel__head">
+        <div class="panel__titlewrap">
+          <h2 id="v40-h" class="panel__title">
+            Agent Firewall Platform
+            <span class="tag tag--write">v4.0</span>
+          </h2>
+          <p class="panel__sub">
+            Eight-section operational dashboard: Overview, Agents, Policies,
+            Executions, Witnesses, Incidents, Evidence, and Infrastructure.
+          </p>
+        </div>
+        <button class="btn btn--primary" type="button" data-bind="v40Refresh">
+          refresh
+        </button>
+      </div>
+      <nav class="v40-tabs" data-bind="v40Tabs" aria-label="Platform sections"></nav>
+      <div data-bind="v40Body"></div>
+    </section>
+
   </main>
 </div>
 
@@ -775,5 +797,6 @@
 <script src="/assets/soc.js" defer></script>
 <script src="/assets/v20.js" defer></script>
 <script src="/assets/v21.js" defer></script>
+<script src="/assets/v40.js" defer></script>
 </body>
 </html>

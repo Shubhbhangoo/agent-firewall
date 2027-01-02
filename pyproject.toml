@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-firewall-security"
-version = "3.9.0"
+version = "4.0.0"
 description = "Security and canonical authorization infrastructure for AI agents and automated tool use."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,6 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security",
     "Typing :: Typed",
 ]
@@ -51,6 +52,12 @@ dev = [
     "anyio>=4.0",
     # The lint gate runs the same rules locally and in CI.
     "ruff>=0.6",
+]
+postgres = [
+    "psycopg[binary]>=3.1",
+]
+telemetry = [
+    "opentelemetry-api>=1.20",
 ]
 
 [tool.setuptools.packages.find]

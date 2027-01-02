@@ -1,0 +1,56 @@
+name: Release Security & Benchmarks
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  supply-chain:
+    name: SBOM, dependency scan & latency gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package and dev dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Generate CycloneDX 1.5 SBOM
+        run: firewall sbom --out sbom.cdx.json
+
+      - name: Audit declared dependencies
+        run: firewall release scan-deps --pyproject pyproject.toml
+
+      - name: Verify authorization latency regression gate (p95 <= 10 ms)
+        run: firewall benchmark --iterations 200 --max-p95-ms 10.0
+
+      - name: Validate database migration DDL export
+        run: |
+          firewall migrate --dialect postgres --export-ddl > /tmp/schema.pg.sql
+          firewall migrate --dialect sqlite --export-ddl > /tmp/schema.sqlite.sql
+          test -s /tmp/schema.pg.sql && test -s /tmp/schema.sqlite.sql
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-firewall-sbom
+          path: sbom.cdx.json

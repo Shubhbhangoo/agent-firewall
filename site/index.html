@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Firewall v4.0 — Security Control Plane for AI Agents</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <p class="eyebrow">AGENT FIREWALL PLATFORM · v4.0</p>
+      <h1>Deterministic, fail-closed security for autonomous AI agents.</h1>
+      <p class="lead">
+        One canonical authorization origin across OpenAI, Anthropic, MCP, HTTP,
+        and custom SDK agents — backed by 33 machine-checkable security invariants,
+        witness quorum verification, and production deployment tooling.
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="#quickstart">5-Minute Quickstart</a>
+        <a class="btn ghost" href="#architecture">Interactive Architecture</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="architecture" class="card">
+      <h2>Interactive Enforcement Architecture</h2>
+      <p class="muted">Click any stage in the 10-stage Universal Enforcement Gateway pipeline to inspect its module, security invariant, and fail-closed behavior.</p>
+      <div id="arch-stages" class="stages"></div>
+      <div id="arch-detail" class="detail-box"></div>
+    </section>
+
+    <section id="quickstart" class="card">
+      <h2>Five-Minute Quickstart</h2>
+      <pre><code>pip install agent-firewall-security
+
+firewall init
+firewall doctor
+firewall gateway start --demo
+firewall dashboard</code></pre>
+      <p class="muted">Gateway listens on <code>http://127.0.0.1:8440</code> (including <code>/metrics</code> and SSE <code>/v1/events/stream</code>). Dashboard runs at <code>http://127.0.0.1:8441</code>.</p>
+    </section>
+
+    <section class="card">
+      <h2>Eight-Section Operational Dashboard</h2>
+      <div class="grid">
+        <div class="mini"><h3>Overview</h3><p>Live decisions, denials, allow rate, active agents, and latency.</p></div>
+        <div class="mini"><h3>Agents</h3><p>Identity, capability grants, revocation status, and Aegis lifecycle.</p></div>
+        <div class="mini"><h3>Policies</h3><p>Isolation profiles, subtractive rules, and dry-run YAML validation.</p></div>
+        <div class="mini"><h3>Executions</h3><p>Lease histories (completed, revoked, aborted) and effect receipts.</p></div>
+        <div class="mini"><h3>Witnesses</h3><p>Quorum policies, trust epochs, dissent, and equivocations.</p></div>
+        <div class="mini"><h3>Incidents</h3><p>Real-time denials, severity triage, and fail-closed containment.</p></div>
+        <div class="mini"><h3>Evidence</h3><p>SHA-256 verified audit trails and portable JSON bundle export.</p></div>
+        <div class="mini"><h3>Infrastructure</h3><p>SQLite/PostgreSQL migrations, Prometheus metrics, and OTel status.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <p>Agent Firewall v4.0 · MIT License · Zero mandatory runtime bloat · 33 enforced invariants · 1 authorization origin</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

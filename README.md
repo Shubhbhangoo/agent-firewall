@@ -1,8 +1,67 @@
-# Agent Firewall
+# Agent Firewall v4.0
 
-**Security control-plane infrastructure for autonomous AI agents and automated tool use.**
+**Deterministic, fail-closed security platform for autonomous AI agents.**
 
-Agent Firewall is built around one security boundary: **authorization remains deterministic, explicit, and fail-closed**. Identity, provenance, monitoring, behavioral analysis, simulation, evidence, and response provide security context around that boundary, but they do not become an alternative path to authorization.
+Agent Firewall protects OpenAI, Anthropic, MCP, HTTP, and custom Python agents
+behind **one canonical authorization origin** (`firewall/authorization.py::authorize`),
+**33 machine-checkable security invariants**, execution continuity leases,
+side-effect receipt verification, multi-witness quorum anchoring, and
+production deployment tooling.
+
+## 5-Minute Quickstart
+
+```bash
+pip install agent-firewall-security
+
+firewall init
+firewall doctor
+firewall gateway start --demo
+firewall dashboard
+```
+
+- **Gateway:** `http://127.0.0.1:8440` (`/health`, `/metrics`, `/v1/events/stream`, `/v1/mcp`, `/v1/openai/tool-call`, `/v1/anthropic/tool-use`)
+- **8-Section Dashboard:** `http://127.0.0.1:8441` (Overview, Agents, Policies, Executions, Witnesses, Incidents, Evidence, Infrastructure)
+- **Interactive Docs Site:** open `site/index.html`
+
+## Measured Local Benchmarks
+
+From `firewall benchmark --iterations 200 --max-p95-ms 10.0` (CPython 3.12.5, Windows):
+
+| Path | p50 | p95 | p99 | Throughput |
+| --- | ---: | ---: | ---: | ---: |
+| `FirewallSDK.authorize` | 0.732 ms | **1.780 ms** | 2.629 ms | 1,071.6 ops/s |
+| `EnforcementGateway.evaluate` | 1.572 ms | **3.112 ms** | 6.017 ms | 533.1 ops/s |
+
+See [docs/v4.0-benchmarks.md](docs/v4.0-benchmarks.md).
+
+## Production Deployment
+
+```bash
+# Docker Compose (gateway + dashboard + PostgreSQL 16 + Prometheus)
+docker compose up --build
+
+# Database migrations & signed backups
+firewall migrate --db firewall.db
+firewall backup create --source firewall.db --out backup.tar.gz --key backup.key
+firewall sbom --out sbom.cdx.json
+```
+
+See [docs/v4.0-deployment-guide.md](docs/v4.0-deployment-guide.md) and `deploy/k8s/`.
+
+## v4.0 Documentation Suite
+
+- [Five-Minute Quickstart](docs/v4.0-quickstart.md)
+- [Production Deployment Guide](docs/v4.0-deployment-guide.md)
+- [Comprehensive Threat Model](docs/v4.0-threat-model.md)
+- [Internal Security Review](docs/v4.0-security-review.md)
+- [Technical Overview / Research Paper](docs/v4.0-research-paper.md)
+- [Benchmarks](docs/v4.0-benchmarks.md)
+- [Migration Guide from v3.x](docs/v4.0-migration-from-v3.md)
+- [Platform Demo](examples/production_platform_demo.py)
+
+---
+
+## Previous Release Highlights
 
 ```bash
 python -m pip install .  # from the v3.9 checkout

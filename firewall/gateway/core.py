@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
@@ -24,6 +25,7 @@ from firewall.gateway.config import (
 )
 from firewall.gateway.events import SecurityEventStream
 from firewall.gateway.tenants import TenantBoundary, TenantRegistry
+from firewall.ops.metrics import PrometheusMetricsRegistry, TelemetryBridge
 from firewall.policy import PolicyDefinitionError, evaluate_policy
 from firewall.revocation import RevokedCapabilityError
 from firewall.sdk import FirewallSDK
@@ -205,6 +207,8 @@ class EnforcementGateway:
             buffer_size=self.config.event_buffer_size,
             audit_log_path=self.config.audit_log_path,
         )
+        self.metrics = PrometheusMetricsRegistry()
+        self.telemetry = TelemetryBridge(record_local=True)
         self._lock = threading.RLock()
         self._tools: dict[tuple[Optional[str], str], RegisteredTool] = {}
         self._quorum_verifier: Optional[Callable[[TenantBoundary, GatewayRequest], tuple[bool, str]]] = None
@@ -217,6 +221,7 @@ class EnforcementGateway:
                 profile=profile,
                 sdk=provided_sdks.get(tenant_id),
             )
+        self.metrics.set_active_tenants(len(self.tenants.tenant_ids()))
 
     @classmethod
     def from_config(
@@ -587,6 +592,25 @@ class EnforcementGateway:
 
     def evaluate(self, request: GatewayRequest) -> GatewayOutcome:
         """Authorize a request without running a tool handler (stages 1-6)."""
+        started = time.perf_counter()
+        attrs = {
+            "transport": getattr(request, "transport", ""),
+            "tenant_id": getattr(request, "tenant_id", ""),
+            "agent_id": getattr(request, "agent_id", ""),
+            "action": getattr(request, "action", ""),
+        }
+        with self.telemetry.span("gateway.evaluate", attrs):
+            outcome = self._evaluate_impl(request)
+        self.metrics.record_decision(
+            transport=outcome.transport,
+            tenant_id=outcome.tenant_id,
+            allowed=outcome.allowed,
+            reason=outcome.reason,
+            latency_seconds=time.perf_counter() - started,
+        )
+        return outcome
+
+    def _evaluate_impl(self, request: GatewayRequest) -> GatewayOutcome:
         boundary, profile, capability, args_copy, denial = self._preflight(request)
         if denial is not None or boundary is None or profile is None or capability is None:
             assert denial is not None
@@ -647,6 +671,37 @@ class EnforcementGateway:
         verifier_method: Optional[str] = None,
     ) -> GatewayOutcome:
         """Run the full 10-stage Universal Enforcement Gateway pipeline."""
+        started = time.perf_counter()
+        attrs = {
+            "transport": getattr(request, "transport", ""),
+            "tenant_id": getattr(request, "tenant_id", ""),
+            "agent_id": getattr(request, "agent_id", ""),
+            "action": getattr(request, "action", ""),
+        }
+        with self.telemetry.span("gateway.execute", attrs):
+            outcome = self._execute_impl(
+                request,
+                handler=handler,
+                verifier=verifier,
+                verifier_method=verifier_method,
+            )
+        self.metrics.record_decision(
+            transport=outcome.transport,
+            tenant_id=outcome.tenant_id,
+            allowed=outcome.allowed,
+            reason=outcome.reason,
+            latency_seconds=time.perf_counter() - started,
+        )
+        return outcome
+
+    def _execute_impl(
+        self,
+        request: GatewayRequest,
+        handler: Optional[Callable[..., Any]] = None,
+        *,
+        verifier: Optional[Callable[[Any], Any]] = None,
+        verifier_method: Optional[str] = None,
+    ) -> GatewayOutcome:
         boundary, profile, capability, args_copy, denial = self._preflight(request)
         if denial is not None or boundary is None or profile is None or capability is None:
             assert denial is not None

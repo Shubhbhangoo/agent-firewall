@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-firewall-gateway
+  namespace: agent-firewall
+  labels:
+    app: agent-firewall-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agent-firewall-gateway
+  template:
+    metadata:
+      labels:
+        app: agent-firewall-gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/metrics"
+        prometheus.io/port: "8440"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: agent-firewall:4.0.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - firewall
+            - gateway
+            - start
+            - --config
+            - /etc/firewall/firewall.yaml
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "8440"
+          ports:
+            - name: http
+              containerPort: 8440
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/firewall
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: agent-firewall-config
+        - name: tmp
+          emptyDir: {}

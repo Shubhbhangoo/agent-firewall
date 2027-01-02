@@ -1,0 +1,71 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agent-firewall:4.0.0
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:8440:8440"
+    environment:
+      FIREWALL_STORAGE_BACKEND: postgres
+      FIREWALL_POSTGRES_DSN: postgresql://firewall:${POSTGRES_PASSWORD:-change-me-local}@postgres:5432/firewall
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["firewall", "gateway", "start", "--host", "0.0.0.0", "--port", "8440", "--demo"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8440/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agent-firewall:4.0.0
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:8441:8441"
+    command: ["firewall", "dashboard", "--host", "0.0.0.0", "--port", "8441"]
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: firewall
+      POSTGRES_USER: firewall
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U firewall -d firewall"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+volumes:
+  pgdata:

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-firewall
+  labels:
+    app.kubernetes.io/name: agent-firewall
+    pod-security.kubernetes.io/enforce: restricted

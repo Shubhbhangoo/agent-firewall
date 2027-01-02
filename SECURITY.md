@@ -6,6 +6,7 @@ Security fixes are maintained on the current release branch. The active release 
 
 | Version | Supported |
 | --- | --- |
+| 4.0.x | Active flagship release |
 | 3.9.x | In development |
 | 3.8.x | In development |
 | 3.7.x | In development |
@@ -37,6 +38,18 @@ Please do not open a public GitHub issue for an undisclosed security vulnerabili
 Report security issues through the repository's private security reporting mechanism on GitHub. Include a clear description of the affected component, the security impact, reproduction steps or a minimal proof of concept, and the version or commit where the issue was observed.
 
 Please avoid including real credentials, production API keys, personal data, or other secrets in the report.
+
+## v4.0 Security Boundary
+
+- Production operations (`firewall/ops/`) never construct `AuthorizationResult`
+  and never touch private SDK control-plane state.
+- `SecretValue` redacts secret contents in `__str__` and `__repr__`;
+  `FileSecretProvider` blocks traversal and symlink escapes outside `root_dir`;
+  `TelemetryBridge` scrubs secret-bearing span attributes.
+- Backups reject non-regular tar members, path traversal, unlisted/missing
+  files, manifest digest drift, and invalid Ed25519 signatures.
+- Schema migrations fail closed when an already-applied migration checksum
+  changes.
 
 ## v3.9 Security Boundary
 

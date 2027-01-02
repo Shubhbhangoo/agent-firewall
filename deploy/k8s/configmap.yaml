@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-firewall-config
+  namespace: agent-firewall
+data:
+  firewall.yaml: |
+    version: "3.9"
+    trusted_issuers:
+      - trusted-issuer
+    rules: []
+    gateway:
+      host: 0.0.0.0
+      port: 8440
+      dashboard_port: 8441
+      default_tenant: default
+      event_buffer_size: 2000
+    profiles:
+      standard:
+        max_argument_bytes: 65536
+        max_execution_seconds: 30
+        require_nonce: true
+        require_execution_lease: true
+        require_effect_receipt: false
+        require_witness_quorum: false
+        aegis_enabled: true
+      strict:
+        max_argument_bytes: 32768
+        max_execution_seconds: 15
+        require_nonce: true
+        require_execution_lease: true
+        require_effect_receipt: true
+        require_witness_quorum: true
+        aegis_enabled: true
+    tenants:
+      default:
+        trusted_issuers:
+          - trusted-issuer
+        default_profile: standard
+        require_witness_quorum: false
